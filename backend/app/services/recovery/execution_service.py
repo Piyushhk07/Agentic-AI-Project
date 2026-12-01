@@ -614,6 +614,17 @@ class RecoveryExecutionService:
             action.outcome = {"error": "Sandboxed recovery execution timed out"}
             action.verification_status = "verified_failure"
             action.verification_details = {"reason": "Execution timed out"}
+        elif last_result.status == "failed" and active_attempt_row is not None:
+            active_attempt_row.attempt_status = "failed"
+            active_attempt_row.error_details = str(
+                last_result.outcome.get("error") or "Adapter execution failed"
+            )
+            active_attempt_row.completed_at = datetime.now(UTC)
+            action.status = "failed"
+            action.completed_at = datetime.now(UTC)
+            action.outcome = dict(last_result.outcome or {"error": "Adapter execution failed"})
+            action.verification_status = "verified_failure"
+            action.verification_details = {"reason": "Adapter execution failed; no state mutated"}
         elif active_attempt_row is not None:
             # Check pre-commit cancellation before mutating persistent state
             if not settings.recovery_execution_enabled or action.cancel_requested:

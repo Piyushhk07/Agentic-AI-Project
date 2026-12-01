@@ -77,6 +77,9 @@ logs/
 node_modules/
 .npm/
 dist/
+playwright-report/
+test-results/
+playwright-screenshots/
 
 # Database & Cache Local Mounts
 pgdata/
