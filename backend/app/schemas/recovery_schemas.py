@@ -1,4 +1,4 @@
-"""Recovery action schemas."""
+"""Recovery action and human-approved recovery proposal schemas (Task 1.6.1)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,21 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+RiskLevelType = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+ProposalStatusType = Literal[
+    "proposed",
+    "pending_approval",
+    "approved",
+    "rejected",
+    "cancelled",
+    "expired",
+    "superseded",
+    "blocked",
+]
+
 
 class RecoveryActionResponse(BaseModel):
-    """Schema representing an autonomous recovery attempt."""
+    """Schema representing an autonomous recovery attempt (future Task 1.6.2)."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -24,3 +36,130 @@ class RecoveryActionResponse(BaseModel):
     completed_at: datetime | None = None
     approved_by: str | None = None
 
+
+class RecoveryProposalCreateRequest(BaseModel):
+    """Request to generate a human-approved recovery proposal from an RCA report."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rca_report_id: uuid.UUID = Field(..., description="Eligible RCA report UUID")
+    preferred_strategy_id: str | None = Field(
+        default=None, description="Optional strategy hint (validated against catalogue)"
+    )
+    ttl_minutes: int = Field(
+        default=1440, ge=5, le=10080, description="Proposal expiration window in minutes"
+    )
+
+
+class ProposalApproveRequest(BaseModel):
+    """Request to approve a pending recovery proposal (planning record only)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_version: int = Field(..., ge=1, description="Exact proposal version being approved")
+    decision_reason: str | None = Field(default=None, max_length=1000)
+
+
+class ProposalRejectRequest(BaseModel):
+    """Request to reject a pending recovery proposal with a mandatory reason."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_version: int = Field(..., ge=1, description="Exact proposal version being rejected")
+    decision_reason: str = Field(..., min_length=3, max_length=1000)
+
+
+class ProposalCancelRequest(BaseModel):
+    """Request to cancel a pending recovery proposal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_version: int = Field(..., ge=1, description="Exact proposal version being cancelled")
+    decision_reason: str | None = Field(default=None, max_length=1000)
+
+
+class AuditEventResponse(BaseModel):
+    """Immutable audit trail entry for a recovery proposal."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    log_id: uuid.UUID
+    entity_type: str
+    entity_id: uuid.UUID
+    action: str
+    actor: str
+    details: dict[str, Any]
+    created_at: datetime
+
+
+class RecoveryProposalResponse(BaseModel):
+    """Structured recovery proposal response (planning & approval only)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    proposal_id: uuid.UUID
+    execution_id: uuid.UUID
+    rca_report_id: uuid.UUID
+    proposal_version: int
+    content_hash: str
+    strategy_id: str
+    failure_category: str
+    reason: str
+    supporting_evidence_ids: list[str]
+    preconditions: list[str]
+    expected_benefit: str
+    potential_risks: list[str]
+    risk_score: float = Field(..., ge=0.0, le=1.0)
+    risk_level: RiskLevelType
+    approval_requirement: str
+    risk_breakdown: dict[str, Any]
+    proposal_status: ProposalStatusType
+    reviewer_id: str | None = None
+    decision_reason: str | None = None
+    decided_at: datetime | None = None
+    expires_at: datetime | None = None
+    superseded_by_proposal_id: uuid.UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+    execution_triggered: bool = Field(
+        default=False, description="Always false in Task 1.6.1 (planning only)"
+    )
+    auth_mode: str = Field(default="development_header_or_jwt")
+
+
+class RecoveryProposalDetailResponse(RecoveryProposalResponse):
+    """Detailed recovery proposal including immutable audit history."""
+
+    audit_history: list[AuditEventResponse] = Field(default_factory=list)
+
+
+class RecoveryProposalListResponse(BaseModel):
+    """Paginated list of recovery proposals."""
+
+    total: int
+    skip: int
+    limit: int
+    items: list[RecoveryProposalResponse]
+
+
+class RecoveryOverviewResponse(BaseModel):
+    """Recovery planning metrics (no execution triggered)."""
+
+    total_proposals: int
+    pending_approval_count: int
+    approved_count: int
+    rejected_count: int
+    blocked_count: int
+    cancelled_count: int
+    expired_count: int
+    by_risk_level: dict[str, int]
+    executed_actions_count: int = 0
+
+
+class RecoveryHealthResponse(BaseModel):
+    """Recovery planning service health."""
+
+    planning_enabled: bool = True
+    autonomous_execution_enabled: bool = False
+    auth_mode: str = "development_header_or_jwt"
+    strategy_count: int

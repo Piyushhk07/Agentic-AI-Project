@@ -22,11 +22,13 @@ class AuditLog(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "action IN ('create', 'update', 'delete', 'approve', 'reject', 'activate', 'deactivate')",
+            "action IN ('create', 'update', 'delete', 'approve', 'reject', "
+            "'activate', 'deactivate', 'cancel', 'expire', 'supersede', 'invalid_approval')",
             name="audit_log_action_check",
         ),
         CheckConstraint(
-            "entity_type IN ('agent', 'execution', 'recovery_action', 'model_version', 'rca_report')",
+            "entity_type IN ('agent', 'execution', 'recovery_action', 'recovery_proposal', "
+            "'model_version', 'rca_report')",
             name="audit_log_entity_check",
         ),
         Index("idx_audit_log_entity", "entity_type", "entity_id", "created_at"),

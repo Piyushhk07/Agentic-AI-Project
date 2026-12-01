@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
-from fastapi import Depends
+from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.services.agents.agent_service import AgentService
 from app.services.observability.health_service import HealthService
@@ -64,3 +65,38 @@ def get_metrics_service() -> MetricsService:
 def get_health_service() -> HealthService:
     """Dependency provider for HealthService."""
     return HealthService()
+
+
+def get_development_reviewer(
+    authorization: str | None = Header(default=None),
+    x_reviewer_id: str | None = Header(default=None),
+) -> str:
+    """Development-only reviewer identity dependency.
+
+    Accepts either a valid JWT Bearer token (sub/reviewer_id claim) or an
+    explicit non-empty X-Reviewer-Id header (rejecting 'anonymous').
+    Production user-table authentication is not yet implemented.
+    """
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        payload = decode_access_token(token)
+        if payload and (payload.get("sub") or payload.get("reviewer_id")):
+            return str(payload.get("sub") or payload.get("reviewer_id"))
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid bearer token",
+        )
+
+    if x_reviewer_id:
+        cleaned = x_reviewer_id.strip()
+        if cleaned and cleaned.lower() not in ("anonymous", "guest", "unknown"):
+            return cleaned
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Unauthorized reviewer identity",
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Reviewer identity required (Bearer JWT or X-Reviewer-Id header)",
+    )

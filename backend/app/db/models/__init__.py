@@ -12,6 +12,7 @@ from app.db.models.model import ModelVersion
 from app.db.models.prediction import FailurePrediction
 from app.db.models.rca import RcaReport
 from app.db.models.recovery import RecoveryAction
+from app.db.models.recovery_proposal import RecoveryProposal
 from app.db.models.shadow_prediction import ShadowPrediction
 from app.db.models.telemetry import TelemetryEvent
 
@@ -24,6 +25,7 @@ __all__ = [
     "ModelVersion",
     "RcaReport",
     "RecoveryAction",
+    "RecoveryProposal",
     "ShadowPrediction",
     "TelemetryEvent",
     "ToolCall",
