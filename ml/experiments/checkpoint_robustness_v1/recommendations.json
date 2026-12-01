@@ -1,0 +1,6 @@
+{
+  "recommended_feature_configuration": "B_no_recent_failure_rate_1h",
+  "rationale": "Compare A_full_24 vs B_no_recent_failure_rate_1h and C_no_historical_proxies on recovery-regime FPR, execution-level false alerts per 100 executions, and validation-to-test stability rather than peak test PR-AUC alone.",
+  "shadow_mode_suitable": true,
+  "production_autonomous_recovery_ready": false
+}

@@ -1,0 +1,89 @@
+{
+  "experiment_name": "baseline_v1",
+  "created_at_utc": "2026-11-30T09:25:45.976649+00:00",
+  "seed": 42,
+  "dataset_version": "3.0.0",
+  "dataset_sha256": "52add66c0e79bd3cd77961f9db06e2ab337e8d9d6c33308317b2a88ced37953f",
+  "dataset_run_id": "synth-v2-20261130",
+  "feature_columns": [
+    "agent_type_code",
+    "config_key_count",
+    "config_has_expected_steps",
+    "concurrent_executions_at_start",
+    "agent_age_hours",
+    "hist_exec_count",
+    "hist_success_rate",
+    "hist_failure_rate",
+    "hist_timeout_rate",
+    "hist_avg_duration_ms",
+    "hist_p95_duration_ms",
+    "hist_tool_call_count",
+    "hist_tool_success_rate",
+    "hist_tool_avg_latency_ms",
+    "hist_tool_timeout_rate",
+    "hist_unique_tools_count",
+    "hist_telemetry_event_count",
+    "hist_error_event_rate",
+    "hist_warning_event_rate",
+    "hist_rate_limit_count",
+    "hist_avg_tokens_per_event",
+    "hour_of_day_utc",
+    "day_of_week_utc",
+    "recent_exec_count_1h",
+    "recent_failure_rate_1h"
+  ],
+  "feature_count": 25,
+  "split_sizes": {
+    "train": 1696,
+    "val": 363,
+    "test": 365
+  },
+  "models": {
+    "dummy_classifier": {
+      "artifact": "dummy_classifier.joblib",
+      "sha256": "da1e36ef4bc5f7a1714ca14f9c10ceb148519810a1faca4aa3a6d8faca68529c",
+      "params": {
+        "strategy": "stratified",
+        "random_state": 42
+      }
+    },
+    "xgboost": {
+      "artifact": "xgboost_model.joblib",
+      "sha256": "ebccd3f0e639df6afc92d8eeeade20e6140df121d7acb04243a83e6e0e3a67de",
+      "params": {
+        "max_depth": 4,
+        "learning_rate": 0.1,
+        "n_estimators": 120,
+        "min_child_weight": 3,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "scale_pos_weight": 4.3841,
+        "tree_method": "hist",
+        "device": "cpu",
+        "n_jobs": 2,
+        "random_state": 42
+      },
+      "selected_threshold": 0.26
+    },
+    "isolation_forest": {
+      "artifact": "isolation_forest.joblib",
+      "sha256": "da13d2416945f2878db19d28e3a431bd8964d67f89b121931c7d20b71f141197",
+      "params": {
+        "n_estimators": 150,
+        "contamination": "auto",
+        "random_state": 42,
+        "n_jobs": 2
+      }
+    }
+  },
+  "environment": {
+    "python": "3.12.10",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit_learn": "1.9.1",
+    "xgboost": "3.4.1",
+    "shap": "0.54.1",
+    "joblib": "1.6.0"
+  },
+  "runtime_seconds": 2.016
+}

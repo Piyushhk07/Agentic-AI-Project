@@ -1,0 +1,28 @@
+{
+  "is_valid": true,
+  "eligible_executions": 67,
+  "successful_executions": 33,
+  "failed_executions": 34,
+  "class_distribution": {
+    "0": 33,
+    "1": 34
+  },
+  "positive_class_ratio": 0.5075,
+  "class_imbalance_warning": null,
+  "feature_count": 25,
+  "missing_value_counts": {},
+  "infinite_value_counts": {},
+  "constant_features": [
+    "agent_type_code",
+    "config_key_count",
+    "config_has_expected_steps"
+  ],
+  "invalid_type_columns": [],
+  "duplicate_execution_ids": 0,
+  "invalid_target_count": 0,
+  "invalid_timestamp_count": 0,
+  "leakage_columns_detected": [],
+  "excluded_execution_count": 0,
+  "excluded_reasons": {},
+  "errors": []
+}

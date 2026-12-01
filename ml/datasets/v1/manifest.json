@@ -1,0 +1,367 @@
+{
+  "dataset_version": "1.0.0",
+  "feature_schema_version": "1.0.0",
+  "generated_at_utc": "2026-11-30T09:00:47.997816+00:00",
+  "seed": 42,
+  "lookback_days": 30,
+  "source_time_range": {
+    "start_time": null,
+    "end_time": null
+  },
+  "prediction_time_definition": "execution.started_at (UTC)",
+  "target_definition": {
+    "column": "target_will_fail",
+    "positive_class_1": [
+      "failed",
+      "timeout"
+    ],
+    "negative_class_0": [
+      "succeeded"
+    ],
+    "excluded_statuses": [
+      "cancelled",
+      "pending",
+      "running"
+    ]
+  },
+  "dataset_sha256": "8e88d70fb65bfa8a3ece36d311400d58e9b85c02a5ebfe133ef2a4ca89a49392",
+  "row_count": 67,
+  "splits": {
+    "train": {
+      "count": 43,
+      "positives": 22,
+      "positive_ratio": 0.5116,
+      "purged_count": 3,
+      "start": "2026-11-19T20:18:22.131224+00:00",
+      "end": "2026-11-30T08:38:20.780464+00:00"
+    },
+    "val": {
+      "count": 9,
+      "positives": 5,
+      "positive_ratio": 0.5556,
+      "purged_count": 1,
+      "start": "2026-11-30T08:39:20.311876+00:00",
+      "end": "2026-11-30T08:44:03.338544+00:00"
+    },
+    "test": {
+      "count": 11,
+      "positives": 6,
+      "positive_ratio": 0.5455,
+      "purged_count": 0,
+      "start": "2026-11-30T08:52:26.858084+00:00",
+      "end": "2026-11-30T09:00:41.253799+00:00"
+    }
+  },
+  "purged_split_records": [
+    {
+      "execution_id": "38b49c6b-2be3-40fe-a8d2-b5bfbf9c4cfc",
+      "original_split": "train",
+      "prediction_time": "2026-11-30T08:39:19.915860+00:00",
+      "completed_at": "2026-11-30T08:39:21.054860+00:00",
+      "reason": "train_completed_at_or_after_val_start"
+    },
+    {
+      "execution_id": "50af5f97-bb2d-4dd8-8dec-e9f07e39626f",
+      "original_split": "train",
+      "prediction_time": "2026-11-30T08:39:20.149010+00:00",
+      "completed_at": "2026-11-30T08:39:21.664010+00:00",
+      "reason": "train_completed_at_or_after_val_start"
+    },
+    {
+      "execution_id": "182f4bd9-573a-4845-a4c6-bdeb82b3a80d",
+      "original_split": "train",
+      "prediction_time": "2026-11-30T08:39:20.251433+00:00",
+      "completed_at": "2026-11-30T08:39:36.002433+00:00",
+      "reason": "train_completed_at_or_after_val_start"
+    },
+    {
+      "execution_id": "018a78ea-ad6b-4c11-aeb5-21becf4d49fd",
+      "original_split": "val",
+      "prediction_time": "2026-11-30T08:52:26.622229+00:00",
+      "completed_at": "2026-11-30T08:52:27.761229+00:00",
+      "reason": "val_completed_at_or_after_test_start"
+    }
+  ],
+  "purged_split_summary": {
+    "train_completed_at_or_after_val_start": 3,
+    "val_completed_at_or_after_test_start": 1
+  },
+  "split_warnings": [],
+  "features": [
+    {
+      "name": "agent_type_code",
+      "dtype": "int64",
+      "category": "execution_context",
+      "source_table": "agents.type",
+      "availability_rule": "Known at agent registration before execution.started_at",
+      "description": "Deterministic integer encoding of agent.type (-1 if unknown)",
+      "min_value": -1.0,
+      "max_value": 10.0,
+      "default_if_missing": -1.0
+    },
+    {
+      "name": "config_key_count",
+      "dtype": "int64",
+      "category": "execution_context",
+      "source_table": "agents.config",
+      "availability_rule": "Known from agent.config at execution.started_at",
+      "description": "Number of top-level keys in agent.config JSONB",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "config_has_expected_steps",
+      "dtype": "int64",
+      "category": "execution_context",
+      "source_table": "agents.config",
+      "availability_rule": "Known from agent.config at execution.started_at",
+      "description": "Binary flag (1/0) indicating if expected_steps is configured",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "concurrent_executions_at_start",
+      "dtype": "int64",
+      "category": "execution_context",
+      "source_table": "executions",
+      "availability_rule": "Other executions with started_at <= T and (completed_at IS NULL or completed_at > T)",
+      "description": "Number of active in-flight executions at prediction_time T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "agent_age_hours",
+      "dtype": "float64",
+      "category": "execution_context",
+      "source_table": "agents.created_at",
+      "availability_rule": "(T - agent.created_at) at execution.started_at = T",
+      "description": "Age of the agent in hours at prediction_time T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_exec_count",
+      "dtype": "int64",
+      "category": "historical_performance",
+      "source_table": "executions",
+      "availability_rule": "Same agent executions with completed_at < T within lookback window",
+      "description": "Count of prior terminal executions completed before T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_success_rate",
+      "dtype": "float64",
+      "category": "historical_performance",
+      "source_table": "executions.status",
+      "availability_rule": "Same agent executions with completed_at < T within lookback window",
+      "description": "Fraction of prior completed executions with status='succeeded'",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_failure_rate",
+      "dtype": "float64",
+      "category": "historical_performance",
+      "source_table": "executions.status",
+      "availability_rule": "Same agent executions with completed_at < T within lookback window",
+      "description": "Fraction of prior completed executions with status in ('failed','timeout')",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_timeout_rate",
+      "dtype": "float64",
+      "category": "historical_performance",
+      "source_table": "executions.status",
+      "availability_rule": "Same agent executions with completed_at < T within lookback window",
+      "description": "Fraction of prior completed executions with status='timeout'",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_avg_duration_ms",
+      "dtype": "float64",
+      "category": "historical_performance",
+      "source_table": "executions.started_at, completed_at",
+      "availability_rule": "Same agent executions with completed_at < T within lookback window",
+      "description": "Mean duration (ms) of prior completed executions",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_p95_duration_ms",
+      "dtype": "float64",
+      "category": "historical_performance",
+      "source_table": "executions.started_at, completed_at",
+      "availability_rule": "Same agent executions with completed_at < T within lookback window",
+      "description": "95th percentile duration (ms) of prior completed executions",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_tool_call_count",
+      "dtype": "int64",
+      "category": "tool_behaviour",
+      "source_table": "tool_calls",
+      "availability_rule": "Tool calls of same agent whose outcome is known before T (called_at + latency_ms < T)",
+      "description": "Count of prior completed tool calls before T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_tool_success_rate",
+      "dtype": "float64",
+      "category": "tool_behaviour",
+      "source_table": "tool_calls.success",
+      "availability_rule": "Tool calls of same agent whose outcome is known before T (called_at + latency_ms < T)",
+      "description": "Fraction of prior completed tool calls with success=True",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_tool_avg_latency_ms",
+      "dtype": "float64",
+      "category": "tool_behaviour",
+      "source_table": "tool_calls.latency_ms",
+      "availability_rule": "Tool calls of same agent with called_at + latency_ms < T and latency_ms IS NOT NULL",
+      "description": "Mean latency (ms) of prior completed non-NULL tool calls",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_tool_timeout_rate",
+      "dtype": "float64",
+      "category": "tool_behaviour",
+      "source_table": "tool_calls.error_message",
+      "availability_rule": "Tool calls of same agent whose outcome is known before T (called_at + latency_ms < T)",
+      "description": "Fraction of prior completed tool calls with timeout error message",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_unique_tools_count",
+      "dtype": "int64",
+      "category": "tool_behaviour",
+      "source_table": "tool_calls.tool_name",
+      "availability_rule": "Tool calls of same agent whose outcome is known before T (called_at + latency_ms < T)",
+      "description": "Distinct tool names completed by this agent before T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_telemetry_event_count",
+      "dtype": "int64",
+      "category": "telemetry_derived",
+      "source_table": "telemetry_events",
+      "availability_rule": "Telemetry events of same agent with created_at < T within lookback window",
+      "description": "Count of prior telemetry events before T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_error_event_rate",
+      "dtype": "float64",
+      "category": "telemetry_derived",
+      "source_table": "telemetry_events.severity",
+      "availability_rule": "Telemetry events of same agent with created_at < T within lookback window",
+      "description": "Fraction of prior telemetry events with severity in ('error','critical')",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_warning_event_rate",
+      "dtype": "float64",
+      "category": "telemetry_derived",
+      "source_table": "telemetry_events.severity",
+      "availability_rule": "Telemetry events of same agent with created_at < T within lookback window",
+      "description": "Fraction of prior telemetry events with severity='warning'",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_rate_limit_count",
+      "dtype": "int64",
+      "category": "telemetry_derived",
+      "source_table": "telemetry_events.event_type",
+      "availability_rule": "Telemetry events of same agent with created_at < T within lookback window",
+      "description": "Count of prior rate_limit_hit telemetry events before T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hist_avg_tokens_per_event",
+      "dtype": "float64",
+      "category": "telemetry_derived",
+      "source_table": "telemetry_events.payload",
+      "availability_rule": "token_count events of same agent with created_at < T within lookback window",
+      "description": "Mean valid total_tokens across prior token_count events before T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "hour_of_day_utc",
+      "dtype": "int64",
+      "category": "temporal",
+      "source_table": "executions.started_at",
+      "availability_rule": "Derived from UTC started_at at prediction_time T",
+      "description": "UTC hour of day (0-23) at prediction_time T",
+      "min_value": 0.0,
+      "max_value": 23.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "day_of_week_utc",
+      "dtype": "int64",
+      "category": "temporal",
+      "source_table": "executions.started_at",
+      "availability_rule": "Derived from UTC started_at at prediction_time T",
+      "description": "UTC day of week (0=Monday..6=Sunday) at prediction_time T",
+      "min_value": 0.0,
+      "max_value": 6.0,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "recent_exec_count_1h",
+      "dtype": "int64",
+      "category": "temporal",
+      "source_table": "executions",
+      "availability_rule": "Platform-wide executions with started_at in [T - 1h, T)",
+      "description": "Platform-wide execution launches in the 1 hour preceding T",
+      "min_value": 0.0,
+      "max_value": null,
+      "default_if_missing": 0.0
+    },
+    {
+      "name": "recent_failure_rate_1h",
+      "dtype": "float64",
+      "category": "temporal",
+      "source_table": "executions",
+      "availability_rule": "Platform-wide executions with completed_at in [T - 1h, T)",
+      "description": "Platform-wide failure rate of executions completed in [T - 1h, T)",
+      "min_value": 0.0,
+      "max_value": 1.0,
+      "default_if_missing": 0.0
+    }
+  ]
+}

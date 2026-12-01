@@ -1,0 +1,57 @@
+{
+  "is_valid": true,
+  "total_checkpoints": 6713,
+  "unique_executions": 3656,
+  "positive_checkpoints": 1252,
+  "negative_checkpoints": 5461,
+  "positive_class_ratio": 0.1865,
+  "feature_count": 24,
+  "missing_value_counts": {},
+  "infinite_value_counts": {},
+  "constant_features": [],
+  "duplicate_checkpoint_ids": 0,
+  "duplicate_exec_policy_pairs": 0,
+  "cross_split_execution_overlap": 0,
+  "invalid_target_count": 0,
+  "invalid_timestamp_count": 0,
+  "point_in_time_violations": 0,
+  "leakage_columns_detected": [],
+  "policy_distribution": {
+    "early_step_2": 3656,
+    "mid_50pct": 3057
+  },
+  "archetype_distribution": {
+    "langgraph": 1874,
+    "react": 1712,
+    "crewai": 1306,
+    "openai_functions": 1281,
+    "custom": 540
+  },
+  "scenario_distribution_audit": {
+    "normal_success": 3273,
+    "slow_success": 943,
+    "recovery_after_transient_failure": 603,
+    "near_miss_degradation": 553,
+    "tool_timeout": 230,
+    "high_concurrency_workload": 177,
+    "api_failure": 170,
+    "rate_limit": 168,
+    "recovery_failure": 124,
+    "agent_reasoning_loop": 114,
+    "cascading_dependency_failure": 98,
+    "repeated_tool_failures": 94,
+    "partial_failure": 93,
+    "invalid_tool_response": 39,
+    "resource_pressure": 34
+  },
+  "excluded_reasons": {
+    "excluded_status:cancelled": 115,
+    "excluded_status:running": 3,
+    "terminated_before_or_within_min_horizon": 850,
+    "step_not_reached_before_termination": 201
+  },
+  "early_failure_coverage_pct": 90.01,
+  "ingestion_time_available": false,
+  "ingestion_time_limitation": "telemetry_events table lacks an ingested_at column; historical DB extraction filters by created_at <= T (and enforces ingested_at <= T when provided).",
+  "errors": []
+}

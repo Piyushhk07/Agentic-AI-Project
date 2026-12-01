@@ -1,0 +1,29 @@
+"""SQLAlchemy ORM models package.
+
+Exports all 10 core entities defined in DATABASE_SCHEMA.md.
+"""
+
+from __future__ import annotations
+
+from app.db.models.agent import Agent
+from app.db.models.audit import AuditLog
+from app.db.models.execution import Execution, ExecutionStep, ToolCall
+from app.db.models.model import ModelVersion
+from app.db.models.prediction import FailurePrediction
+from app.db.models.rca import RcaReport
+from app.db.models.recovery import RecoveryAction
+from app.db.models.telemetry import TelemetryEvent
+
+__all__ = [
+    "Agent",
+    "AuditLog",
+    "Execution",
+    "ExecutionStep",
+    "FailurePrediction",
+    "ModelVersion",
+    "RcaReport",
+    "RecoveryAction",
+    "TelemetryEvent",
+    "ToolCall",
+]
+

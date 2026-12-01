@@ -1,0 +1,68 @@
+# ==============================================================================
+# Docker Compose — Agentic AI Reliability Platform (Core Infrastructure)
+# Sized specifically for 8GB RAM / GTX 1650 Windows development environment.
+# Ollama runs directly on the Windows host (not in Docker) for reliable GPU access.
+# ==============================================================================
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: ragplatform_postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-ragplatform}
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=32MB
+      -c max_connections=25
+      -c effective_cache_size=256MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+        reservations:
+          memory: 128M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ragplatform}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: ragplatform_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    # Queue-reliable configuration: noeviction prevents silent telemetry stream data loss under memory pressure
+    command: redis-server --maxmemory 128mb --maxmemory-policy noeviction --appendonly yes
+    volumes:
+      - redisdata:/data
+    deploy:
+      resources:
+        limits:
+          memory: 160M
+        reservations:
+          memory: 64M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  pgdata:
+    driver: local
+  redisdata:
+    driver: local
+

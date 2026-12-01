@@ -1,0 +1,102 @@
+{
+  "model": "xgboost",
+  "importance_type": "gain",
+  "features": [
+    {
+      "feature": "tool_retry_count_so_far",
+      "importance": 0.226982
+    },
+    {
+      "feature": "tool_timeout_count_so_far",
+      "importance": 0.125146
+    },
+    {
+      "feature": "tool_failure_count_so_far",
+      "importance": 0.124769
+    },
+    {
+      "feature": "error_events_so_far",
+      "importance": 0.118811
+    },
+    {
+      "feature": "max_tool_latency_so_far_ms",
+      "importance": 0.074474
+    },
+    {
+      "feature": "recent_failure_rate_1h",
+      "importance": 0.040912
+    },
+    {
+      "feature": "tool_success_rate_so_far",
+      "importance": 0.037627
+    },
+    {
+      "feature": "max_step_latency_so_far_ms",
+      "importance": 0.02976
+    },
+    {
+      "feature": "elapsed_execution_ms",
+      "importance": 0.021997
+    },
+    {
+      "feature": "latency_ratio_vs_hist_baseline",
+      "importance": 0.020608
+    },
+    {
+      "feature": "tokens_consumed_so_far",
+      "importance": 0.01937
+    },
+    {
+      "feature": "avg_tool_latency_so_far_ms",
+      "importance": 0.019333
+    },
+    {
+      "feature": "hist_agent_failure_rate",
+      "importance": 0.018646
+    },
+    {
+      "feature": "completed_steps_so_far",
+      "importance": 0.017253
+    },
+    {
+      "feature": "hist_tool_success_rate",
+      "importance": 0.015829
+    },
+    {
+      "feature": "expected_steps",
+      "importance": 0.014719
+    },
+    {
+      "feature": "tool_call_count_so_far",
+      "importance": 0.013481
+    },
+    {
+      "feature": "avg_step_latency_so_far_ms",
+      "importance": 0.013454
+    },
+    {
+      "feature": "warning_events_so_far",
+      "importance": 0.012871
+    },
+    {
+      "feature": "progress_ratio",
+      "importance": 0.012521
+    },
+    {
+      "feature": "remaining_expected_steps",
+      "importance": 0.010763
+    },
+    {
+      "feature": "agent_type_code",
+      "importance": 0.010676
+    },
+    {
+      "feature": "concurrent_executions_at_t",
+      "importance": 0.0
+    },
+    {
+      "feature": "unique_tools_used_so_far",
+      "importance": 0.0
+    }
+  ]
+}

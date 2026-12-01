@@ -1,0 +1,93 @@
+{
+  "experiment_name": "checkpoint_baseline_v1",
+  "task": "1.4.4.2_in_flight_checkpoint_baseline",
+  "created_at_utc": "2026-12-01T17:24:03.491753+00:00",
+  "seed": 42,
+  "dataset_dir": "ml\\datasets\\checkpoints_v2",
+  "dataset_version": "2.0.0",
+  "dataset_sha256": "cdb47476e70bedd66f7b559e4047bb066d6d2f70329a849282bc481626968547",
+  "dataset_run_id": "synth-v3-20261130",
+  "feature_columns": [
+    "agent_type_code",
+    "concurrent_executions_at_t",
+    "completed_steps_so_far",
+    "expected_steps",
+    "remaining_expected_steps",
+    "progress_ratio",
+    "elapsed_execution_ms",
+    "avg_step_latency_so_far_ms",
+    "max_step_latency_so_far_ms",
+    "tool_call_count_so_far",
+    "tool_failure_count_so_far",
+    "tool_timeout_count_so_far",
+    "tool_retry_count_so_far",
+    "tool_success_rate_so_far",
+    "avg_tool_latency_so_far_ms",
+    "max_tool_latency_so_far_ms",
+    "unique_tools_used_so_far",
+    "error_events_so_far",
+    "warning_events_so_far",
+    "tokens_consumed_so_far",
+    "latency_ratio_vs_hist_baseline",
+    "hist_agent_failure_rate",
+    "hist_tool_success_rate",
+    "recent_failure_rate_1h"
+  ],
+  "feature_count": 24,
+  "split_sizes": {
+    "train_checkpoints": 4715,
+    "val_checkpoints": 1011,
+    "test_checkpoints": 987,
+    "train_executions": 2559,
+    "val_executions": 548,
+    "test_executions": 549
+  },
+  "models": {
+    "dummy_classifier": {
+      "artifact": "dummy_classifier.joblib",
+      "sha256": "b7df4c177a35430ea6a41d5112c32d4b4423b9b3be97ce1574a960f364be045c",
+      "params": {
+        "strategy": "stratified",
+        "random_state": 42
+      }
+    },
+    "xgboost": {
+      "artifact": "xgboost_model.joblib",
+      "sha256": "9648d761f40d51e3336c06f06c8cb7c972c2664960153529e201e79f4fd55a0a",
+      "params": {
+        "max_depth": 3,
+        "learning_rate": 0.05,
+        "n_estimators": 150,
+        "min_child_weight": 3,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "scale_pos_weight": 4.9911,
+        "tree_method": "hist",
+        "device": "cpu",
+        "n_jobs": 2,
+        "random_state": 42
+      },
+      "selected_threshold": 0.48
+    },
+    "isolation_forest": {
+      "artifact": "isolation_forest.joblib",
+      "sha256": "394b7612498145f7d6c43be2329bfcd431e8976f4250fc4f2c57cd6469832818",
+      "params": {
+        "n_estimators": 150,
+        "contamination": "auto",
+        "random_state": 42,
+        "n_jobs": 2
+      }
+    }
+  },
+  "environment": {
+    "python": "3.12.10",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit_learn": "1.9.1",
+    "xgboost": "3.4.1",
+    "shap": "0.54.1",
+    "joblib": "1.6.0"
+  },
+  "runtime_seconds": 2.677
+}

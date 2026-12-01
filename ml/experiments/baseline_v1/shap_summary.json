@@ -1,0 +1,289 @@
+{
+  "sample_size": 200,
+  "base_value_logit": 0.2232,
+  "global_importance": [
+    {
+      "feature": "agent_age_hours",
+      "mean_abs_shap": 0.654657,
+      "mean_signed_shap": 0.653922
+    },
+    {
+      "feature": "hist_error_event_rate",
+      "mean_abs_shap": 0.324983,
+      "mean_signed_shap": -0.307287
+    },
+    {
+      "feature": "hist_failure_rate",
+      "mean_abs_shap": 0.303119,
+      "mean_signed_shap": -0.289662
+    },
+    {
+      "feature": "hist_success_rate",
+      "mean_abs_shap": 0.273877,
+      "mean_signed_shap": -0.271977
+    },
+    {
+      "feature": "recent_failure_rate_1h",
+      "mean_abs_shap": 0.233071,
+      "mean_signed_shap": 0.068666
+    },
+    {
+      "feature": "hist_exec_count",
+      "mean_abs_shap": 0.221761,
+      "mean_signed_shap": -0.22156
+    },
+    {
+      "feature": "hist_timeout_rate",
+      "mean_abs_shap": 0.205925,
+      "mean_signed_shap": -0.194902
+    },
+    {
+      "feature": "hist_p95_duration_ms",
+      "mean_abs_shap": 0.186209,
+      "mean_signed_shap": -0.15423
+    },
+    {
+      "feature": "hist_warning_event_rate",
+      "mean_abs_shap": 0.155993,
+      "mean_signed_shap": -0.053352
+    },
+    {
+      "feature": "hist_tool_timeout_rate",
+      "mean_abs_shap": 0.154383,
+      "mean_signed_shap": -0.143142
+    },
+    {
+      "feature": "hour_of_day_utc",
+      "mean_abs_shap": 0.144607,
+      "mean_signed_shap": -0.085391
+    },
+    {
+      "feature": "recent_exec_count_1h",
+      "mean_abs_shap": 0.1425,
+      "mean_signed_shap": -0.083728
+    },
+    {
+      "feature": "hist_rate_limit_count",
+      "mean_abs_shap": 0.138807,
+      "mean_signed_shap": -0.138494
+    },
+    {
+      "feature": "hist_tool_success_rate",
+      "mean_abs_shap": 0.135939,
+      "mean_signed_shap": -0.100435
+    },
+    {
+      "feature": "hist_tool_call_count",
+      "mean_abs_shap": 0.123691,
+      "mean_signed_shap": -0.073062
+    },
+    {
+      "feature": "hist_tool_avg_latency_ms",
+      "mean_abs_shap": 0.093197,
+      "mean_signed_shap": 0.062612
+    },
+    {
+      "feature": "hist_telemetry_event_count",
+      "mean_abs_shap": 0.083891,
+      "mean_signed_shap": -0.002112
+    },
+    {
+      "feature": "day_of_week_utc",
+      "mean_abs_shap": 0.073838,
+      "mean_signed_shap": -0.019568
+    },
+    {
+      "feature": "hist_avg_tokens_per_event",
+      "mean_abs_shap": 0.073394,
+      "mean_signed_shap": -0.06731
+    },
+    {
+      "feature": "hist_avg_duration_ms",
+      "mean_abs_shap": 0.061123,
+      "mean_signed_shap": -0.038535
+    },
+    {
+      "feature": "agent_type_code",
+      "mean_abs_shap": 0.014208,
+      "mean_signed_shap": -0.003457
+    },
+    {
+      "feature": "hist_unique_tools_count",
+      "mean_abs_shap": 0.007361,
+      "mean_signed_shap": 0.0037
+    },
+    {
+      "feature": "config_has_expected_steps",
+      "mean_abs_shap": 0.0,
+      "mean_signed_shap": 0.0
+    },
+    {
+      "feature": "concurrent_executions_at_start",
+      "mean_abs_shap": 0.0,
+      "mean_signed_shap": 0.0
+    },
+    {
+      "feature": "config_key_count",
+      "mean_abs_shap": 0.0,
+      "mean_signed_shap": 0.0
+    }
+  ],
+  "local_examples": {
+    "highest_risk_true_positive": {
+      "execution_id": "26ce43bb-2261-4bf1-9a55-cc2cdd6b8872",
+      "actual_status": "failed",
+      "actual_label": 1,
+      "predicted_proba": 0.7222,
+      "base_value_logit": 0.2232,
+      "top_contributions": [
+        {
+          "feature": "agent_age_hours",
+          "feature_value": 640.799,
+          "shap_value": 0.541813,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "recent_failure_rate_1h",
+          "feature_value": 0.75,
+          "shap_value": 0.481382,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "hist_exec_count",
+          "feature_value": 198.0,
+          "shap_value": -0.297432,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "hist_failure_rate",
+          "feature_value": 0.237374,
+          "shap_value": -0.285445,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "recent_exec_count_1h",
+          "feature_value": 8.0,
+          "shap_value": 0.259188,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    "false_positive_example": {
+      "execution_id": "ccdd19df-9fdd-4c48-a39e-a94d1eb247f6",
+      "actual_status": "succeeded",
+      "actual_label": 0,
+      "predicted_proba": 0.7276,
+      "base_value_logit": 0.2232,
+      "top_contributions": [
+        {
+          "feature": "agent_age_hours",
+          "feature_value": 664.52,
+          "shap_value": 1.055881,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "hist_failure_rate",
+          "feature_value": 0.242574,
+          "shap_value": -0.358827,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "recent_exec_count_1h",
+          "feature_value": 8.0,
+          "shap_value": 0.243158,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "recent_failure_rate_1h",
+          "feature_value": 0.142857,
+          "shap_value": -0.237791,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "hist_success_rate",
+          "feature_value": 0.757426,
+          "shap_value": -0.223901,
+          "direction": "decreases_risk"
+        }
+      ]
+    },
+    "false_negative_example": {
+      "execution_id": "5aa9c53b-02d0-4163-9c15-6a8a158ce543",
+      "actual_status": "failed",
+      "actual_label": 1,
+      "predicted_proba": 0.2332,
+      "base_value_logit": 0.2232,
+      "top_contributions": [
+        {
+          "feature": "recent_failure_rate_1h",
+          "feature_value": 0.666667,
+          "shap_value": 0.571431,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "hist_failure_rate",
+          "feature_value": 0.218623,
+          "shap_value": -0.450224,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "hist_exec_count",
+          "feature_value": 247.0,
+          "shap_value": -0.35992,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "hist_tool_call_count",
+          "feature_value": 776.0,
+          "shap_value": -0.354364,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "hist_timeout_rate",
+          "feature_value": 0.05668,
+          "shap_value": -0.297392,
+          "direction": "decreases_risk"
+        }
+      ]
+    },
+    "lowest_risk_true_negative": {
+      "execution_id": "bd8c59ed-715e-4ddd-a54c-829e5782894b",
+      "actual_status": "succeeded",
+      "actual_label": 0,
+      "predicted_proba": 0.0139,
+      "base_value_logit": 0.2232,
+      "top_contributions": [
+        {
+          "feature": "hist_error_event_rate",
+          "feature_value": 0.071717,
+          "shap_value": -1.05303,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "hist_warning_event_rate",
+          "feature_value": 0.044931,
+          "shap_value": -0.606446,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "agent_age_hours",
+          "feature_value": 707.8021,
+          "shap_value": 0.60127,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "hist_failure_rate",
+          "feature_value": 0.219008,
+          "shap_value": -0.467637,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "hist_tool_timeout_rate",
+          "feature_value": 0.100686,
+          "shap_value": -0.448178,
+          "direction": "decreases_risk"
+        }
+      ]
+    }
+  }
+}

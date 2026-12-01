@@ -1,0 +1,50 @@
+{
+  "xgboost_val_selected": {
+    "tn": 778,
+    "fp": 23,
+    "fn": 110,
+    "tp": 100
+  },
+  "xgboost_val_0_5": {
+    "tn": 782,
+    "fp": 19,
+    "fn": 113,
+    "tp": 97
+  },
+  "xgboost_test_selected": {
+    "tn": 701,
+    "fp": 31,
+    "fn": 72,
+    "tp": 183
+  },
+  "xgboost_test_0_5": {
+    "tn": 706,
+    "fp": 26,
+    "fn": 74,
+    "tp": 181
+  },
+  "xgboost_test_exec_selected": {
+    "tn": 363,
+    "fp": 20,
+    "fn": 47,
+    "tp": 119
+  },
+  "xgboost_test_exec_0_5": {
+    "tn": 367,
+    "fp": 16,
+    "fn": 48,
+    "tp": 118
+  },
+  "isolation_forest_test": {
+    "tn": 403,
+    "fp": 329,
+    "fn": 60,
+    "tp": 195
+  },
+  "dummy_test": {
+    "tn": 609,
+    "fp": 123,
+    "fn": 216,
+    "tp": 39
+  }
+}

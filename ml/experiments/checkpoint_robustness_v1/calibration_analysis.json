@@ -1,0 +1,526 @@
+{
+  "raw_baseline": {
+    "val": {
+      "brier_score": 0.1228,
+      "expected_calibration_error": 0.1245,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 107,
+          "mean_predicted_proba": 0.0389,
+          "empirical_positive_rate": 0.0,
+          "abs_calibration_error": 0.0389
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 116,
+          "mean_predicted_proba": 0.1597,
+          "empirical_positive_rate": 0.0259,
+          "abs_calibration_error": 0.1338
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "count": 326,
+          "mean_predicted_proba": 0.2591,
+          "empirical_positive_rate": 0.1534,
+          "abs_calibration_error": 0.1057
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "count": 298,
+          "mean_predicted_proba": 0.337,
+          "empirical_positive_rate": 0.1745,
+          "abs_calibration_error": 0.1625
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 48,
+          "mean_predicted_proba": 0.4412,
+          "empirical_positive_rate": 0.1667,
+          "abs_calibration_error": 0.2745
+        },
+        {
+          "bin_lower": 0.5,
+          "bin_upper": 0.6,
+          "count": 8,
+          "mean_predicted_proba": 0.5458,
+          "empirical_positive_rate": 0.5,
+          "abs_calibration_error": 0.0458
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.7,
+          "count": 6,
+          "mean_predicted_proba": 0.6371,
+          "empirical_positive_rate": 0.5,
+          "abs_calibration_error": 0.1371
+        },
+        {
+          "bin_lower": 0.7,
+          "bin_upper": 0.8,
+          "count": 4,
+          "mean_predicted_proba": 0.746,
+          "empirical_positive_rate": 0.0,
+          "abs_calibration_error": 0.746
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 6,
+          "mean_predicted_proba": 0.8516,
+          "empirical_positive_rate": 0.0,
+          "abs_calibration_error": 0.8516
+        },
+        {
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 92,
+          "mean_predicted_proba": 0.9688,
+          "empirical_positive_rate": 0.9783,
+          "abs_calibration_error": 0.0094
+        }
+      ]
+    },
+    "test": {
+      "brier_score": 0.1092,
+      "expected_calibration_error": 0.1327,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 120,
+          "mean_predicted_proba": 0.0358,
+          "empirical_positive_rate": 0.0,
+          "abs_calibration_error": 0.0358
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 100,
+          "mean_predicted_proba": 0.1573,
+          "empirical_positive_rate": 0.1,
+          "abs_calibration_error": 0.0573
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "count": 257,
+          "mean_predicted_proba": 0.2538,
+          "empirical_positive_rate": 0.0856,
+          "abs_calibration_error": 0.1682
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "count": 227,
+          "mean_predicted_proba": 0.3416,
+          "empirical_positive_rate": 0.1366,
+          "abs_calibration_error": 0.2051
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 76,
+          "mean_predicted_proba": 0.4348,
+          "empirical_positive_rate": 0.1447,
+          "abs_calibration_error": 0.29
+        },
+        {
+          "bin_lower": 0.5,
+          "bin_upper": 0.6,
+          "count": 15,
+          "mean_predicted_proba": 0.553,
+          "empirical_positive_rate": 0.5333,
+          "abs_calibration_error": 0.0197
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.7,
+          "count": 12,
+          "mean_predicted_proba": 0.6436,
+          "empirical_positive_rate": 0.5833,
+          "abs_calibration_error": 0.0603
+        },
+        {
+          "bin_lower": 0.7,
+          "bin_upper": 0.8,
+          "count": 12,
+          "mean_predicted_proba": 0.7758,
+          "empirical_positive_rate": 0.9167,
+          "abs_calibration_error": 0.1409
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 35,
+          "mean_predicted_proba": 0.8574,
+          "empirical_positive_rate": 0.7143,
+          "abs_calibration_error": 0.1431
+        },
+        {
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 133,
+          "mean_predicted_proba": 0.9665,
+          "empirical_positive_rate": 0.9774,
+          "abs_calibration_error": 0.011
+        }
+      ]
+    },
+    "brier_drift_test_minus_val": -0.0136,
+    "ece_drift_test_minus_val": 0.0082
+  },
+  "val_fit_platt_scaling": {
+    "val": {
+      "brier_score": 0.1068,
+      "expected_calibration_error": 0.0438,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 261,
+          "mean_predicted_proba": 0.0656,
+          "empirical_positive_rate": 0.0307,
+          "abs_calibration_error": 0.0349
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 549,
+          "mean_predicted_proba": 0.1467,
+          "empirical_positive_rate": 0.1621,
+          "abs_calibration_error": 0.0154
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "count": 76,
+          "mean_predicted_proba": 0.2343,
+          "empirical_positive_rate": 0.1711,
+          "abs_calibration_error": 0.0633
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "count": 14,
+          "mean_predicted_proba": 0.3346,
+          "empirical_positive_rate": 0.3571,
+          "abs_calibration_error": 0.0225
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 7,
+          "mean_predicted_proba": 0.4551,
+          "empirical_positive_rate": 0.7143,
+          "abs_calibration_error": 0.2592
+        },
+        {
+          "bin_lower": 0.5,
+          "bin_upper": 0.6,
+          "count": 2,
+          "mean_predicted_proba": 0.5489,
+          "empirical_positive_rate": 0.0,
+          "abs_calibration_error": 0.5489
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.7,
+          "count": 4,
+          "mean_predicted_proba": 0.6426,
+          "empirical_positive_rate": 0.0,
+          "abs_calibration_error": 0.6426
+        },
+        {
+          "bin_lower": 0.7,
+          "bin_upper": 0.8,
+          "count": 6,
+          "mean_predicted_proba": 0.7566,
+          "empirical_positive_rate": 0.0,
+          "abs_calibration_error": 0.7566
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 92,
+          "mean_predicted_proba": 0.8528,
+          "empirical_positive_rate": 0.9783,
+          "abs_calibration_error": 0.1255
+        },
+        {
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 0,
+          "mean_predicted_proba": null,
+          "empirical_positive_rate": null,
+          "abs_calibration_error": null
+        }
+      ]
+    },
+    "test": {
+      "brier_score": 0.0893,
+      "expected_calibration_error": 0.0582,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 245,
+          "mean_predicted_proba": 0.0613,
+          "empirical_positive_rate": 0.0531,
+          "abs_calibration_error": 0.0082
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 413,
+          "mean_predicted_proba": 0.1431,
+          "empirical_positive_rate": 0.1041,
+          "abs_calibration_error": 0.039
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "count": 111,
+          "mean_predicted_proba": 0.2344,
+          "empirical_positive_rate": 0.1261,
+          "abs_calibration_error": 0.1083
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "count": 21,
+          "mean_predicted_proba": 0.3405,
+          "empirical_positive_rate": 0.381,
+          "abs_calibration_error": 0.0404
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 12,
+          "mean_predicted_proba": 0.4648,
+          "empirical_positive_rate": 0.8333,
+          "abs_calibration_error": 0.3686
+        },
+        {
+          "bin_lower": 0.5,
+          "bin_upper": 0.6,
+          "count": 5,
+          "mean_predicted_proba": 0.5566,
+          "empirical_positive_rate": 0.2,
+          "abs_calibration_error": 0.3566
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.7,
+          "count": 12,
+          "mean_predicted_proba": 0.6774,
+          "empirical_positive_rate": 0.9167,
+          "abs_calibration_error": 0.2393
+        },
+        {
+          "bin_lower": 0.7,
+          "bin_upper": 0.8,
+          "count": 33,
+          "mean_predicted_proba": 0.7601,
+          "empirical_positive_rate": 0.7273,
+          "abs_calibration_error": 0.0328
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 135,
+          "mean_predicted_proba": 0.85,
+          "empirical_positive_rate": 0.9704,
+          "abs_calibration_error": 0.1204
+        },
+        {
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 0,
+          "mean_predicted_proba": null,
+          "empirical_positive_rate": null,
+          "abs_calibration_error": null
+        }
+      ]
+    }
+  },
+  "val_fit_isotonic": {
+    "val": {
+      "brier_score": 0.0981,
+      "expected_calibration_error": 0.0004,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 243,
+          "mean_predicted_proba": 0.0165,
+          "empirical_positive_rate": 0.0165,
+          "abs_calibration_error": 0.0
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 646,
+          "mean_predicted_proba": 0.1644,
+          "empirical_positive_rate": 0.1641,
+          "abs_calibration_error": 0.0003
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "count": 4,
+          "mean_predicted_proba": 0.2,
+          "empirical_positive_rate": 0.25,
+          "abs_calibration_error": 0.05
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "count": 27,
+          "mean_predicted_proba": 0.3333,
+          "empirical_positive_rate": 0.3333,
+          "abs_calibration_error": 0.0
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 0,
+          "mean_predicted_proba": null,
+          "empirical_positive_rate": null,
+          "abs_calibration_error": null
+        },
+        {
+          "bin_lower": 0.5,
+          "bin_upper": 0.6,
+          "count": 2,
+          "mean_predicted_proba": 0.5,
+          "empirical_positive_rate": 0.5,
+          "abs_calibration_error": 0.0
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.7,
+          "count": 0,
+          "mean_predicted_proba": null,
+          "empirical_positive_rate": null,
+          "abs_calibration_error": null
+        },
+        {
+          "bin_lower": 0.7,
+          "bin_upper": 0.8,
+          "count": 0,
+          "mean_predicted_proba": null,
+          "empirical_positive_rate": null,
+          "abs_calibration_error": null
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 0,
+          "mean_predicted_proba": null,
+          "empirical_positive_rate": null,
+          "abs_calibration_error": null
+        },
+        {
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 89,
+          "mean_predicted_proba": 1.0,
+          "empirical_positive_rate": 1.0,
+          "abs_calibration_error": 0.0
+        }
+      ]
+    },
+    "test": {
+      "brier_score": 0.1008,
+      "expected_calibration_error": 0.0733,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 231,
+          "mean_predicted_proba": 0.01,
+          "empirical_positive_rate": 0.0476,
+          "abs_calibration_error": 0.0376
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 542,
+          "mean_predicted_proba": 0.1636,
+          "empirical_positive_rate": 0.1125,
+          "abs_calibration_error": 0.051
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "count": 6,
+          "mean_predicted_proba": 0.2,
+          "empirical_positive_rate": 0.3333,
+          "abs_calibration_error": 0.1333
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "count": 89,
+          "mean_predicted_proba": 0.3347,
+          "empirical_positive_rate": 0.6966,
+          "abs_calibration_error": 0.362
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 1,
+          "mean_predicted_proba": 0.4811,
+          "empirical_positive_rate": 1.0,
+          "abs_calibration_error": 0.5189
+        },
+        {
+          "bin_lower": 0.5,
+          "bin_upper": 0.6,
+          "count": 2,
+          "mean_predicted_proba": 0.5406,
+          "empirical_positive_rate": 1.0,
+          "abs_calibration_error": 0.4594
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.7,
+          "count": 1,
+          "mean_predicted_proba": 0.6926,
+          "empirical_positive_rate": 1.0,
+          "abs_calibration_error": 0.3074
+        },
+        {
+          "bin_lower": 0.7,
+          "bin_upper": 0.8,
+          "count": 2,
+          "mean_predicted_proba": 0.7317,
+          "empirical_positive_rate": 1.0,
+          "abs_calibration_error": 0.2683
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 2,
+          "mean_predicted_proba": 0.8177,
+          "empirical_positive_rate": 1.0,
+          "abs_calibration_error": 0.1823
+        },
+        {
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 111,
+          "mean_predicted_proba": 0.9973,
+          "empirical_positive_rate": 1.0,
+          "abs_calibration_error": 0.0027
+        }
+      ]
+    }
+  }
+}

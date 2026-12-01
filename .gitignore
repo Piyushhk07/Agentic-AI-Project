@@ -1,0 +1,84 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+
+# Environment Variables & Secrets (AGENTS.md Rule #8)
+.env
+.env.local
+.env.*.local
+!.env.example
+!.env.test
+
+# ML Model Artifacts & Datasets (AGENTS.md Rule #8)
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.onnx
+*.bin
+ml/artifacts/*
+!ml/artifacts/.gitkeep
+data/models/*
+!data/models/.gitkeep
+
+# Testing & Coverage
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.tox/
+.nox/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Logs & Observability
+*.log
+logs/
+.system_generated/
+
+# Node / Frontend (for future frontend work)
+node_modules/
+.npm/
+dist/
+
+# Database & Cache Local Mounts
+pgdata/
+redisdata/
+

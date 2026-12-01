@@ -1,0 +1,19 @@
+{
+  "experiment_name": "checkpoint_robustness_v1",
+  "task": "1.4.4.2.1_in_flight_checkpoint_robustness_audit",
+  "created_at_utc": "2026-12-01T17:32:57.608651+00:00",
+  "seed": 42,
+  "dataset_dir": "ml\\datasets\\checkpoints_v2",
+  "dataset_sha256": "cdb47476e70bedd66f7b559e4047bb066d6d2f70329a849282bc481626968547",
+  "baseline_dir": "ml\\experiments\\checkpoint_baseline_v1",
+  "baseline_xgb_sha256": "9648d761f40d51e3336c06f06c8cb7c972c2664960153529e201e79f4fd55a0a",
+  "environment": {
+    "python": "3.12.10",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit_learn": "1.9.1",
+    "xgboost": "3.4.1",
+    "shap": "0.54.1"
+  },
+  "runtime_seconds": 12.636
+}

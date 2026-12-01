@@ -1,0 +1,114 @@
+"""Centralized application configuration using pydantic-settings.
+
+Enforces typed, environment-driven configuration with safe defaults
+calibrated for development on Windows / GTX 1650 (4 GB VRAM) / 8 GB RAM.
+Complies with AGENTS.md Architecture Rule #4 (No hardcoded configuration)
+and Section 8.1 (SecretStr for sensitive credentials).
+"""
+
+from __future__ import annotations
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Platform-wide configuration settings loaded from environment or .env file."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # Application Environment
+    environment: str = Field(default="development", description="Runtime environment (development, test, production)")
+    log_level: str = Field(default="INFO", description="Logging verbosity (DEBUG, INFO, WARNING, ERROR, CRITICAL)")
+    app_host: str = Field(default="0.0.0.0", description="API server bind host")
+    app_port: int = Field(default=8000, description="API server bind port")
+    allowed_origins: list[str] = Field(
+        default=["http://localhost:5173", "http://localhost:3000"],
+        description="Allowed CORS origins",
+    )
+
+    # Security & Auth
+    secret_key: SecretStr = Field(
+        default=SecretStr("insecure-dev-secret-key-change-in-production-min-32-chars"),
+        description="Cryptographic secret key for signing JWT tokens",
+    )
+    jwt_algorithm: str = Field(default="HS256", description="JWT signing algorithm")
+    access_token_expire_minutes: int = Field(default=60, description="JWT token validity in minutes")
+
+    # Database (PostgreSQL 16 with pgvector)
+    database_url: str = Field(
+        default="postgresql+asyncpg://postgres:postgres@localhost:5432/ragplatform",
+        description="SQLAlchemy async PostgreSQL connection URL with asyncpg driver",
+    )
+    database_pool_size: int = Field(default=10, description="Async engine connection pool size")
+    database_max_overflow: int = Field(default=5, description="Maximum overflow connections beyond pool size")
+    database_pool_timeout: int = Field(default=30, description="Pool connection acquisition timeout in seconds")
+
+    # Redis (Cache, Pub/Sub & Telemetry Stream Buffer)
+    redis_url: str = Field(default="redis://localhost:6379/0", description="Redis connection URL")
+    redis_stream_key: str = Field(default="telemetry:events", description="Redis Streams key for incoming telemetry events")
+    redis_stream_group: str = Field(
+        default="telemetry_consumer_group", description="Consumer group name for telemetry stream processing"
+    )
+
+    # Local LLM Inference (Ollama on Windows Host)
+    # Hardware calibrated: GTX 1650 (4 GB VRAM), 2048 context window, 1 concurrent request
+    ollama_base_url: str = Field(default="http://localhost:11434", description="Ollama server REST API base URL")
+    ollama_rca_model: str = Field(
+        default="qwen2.5:1.5b-instruct-q4_K_M",
+        description="Primary local LLM model for Root Cause Analysis (fits in ~900 MB VRAM)",
+    )
+    ollama_rca_model_experimental: str = Field(
+        default="qwen2.5:3b-instruct-q4_K_M",
+        description="Optional experimental local LLM for complex RCA (requires ~2.0 GB VRAM)",
+    )
+    ollama_context_length: int = Field(
+        default=2048,
+        description="Hard ceiling on LLM prompt+output token context window to prevent VRAM overflow",
+    )
+    ollama_max_loaded_models: int = Field(
+        default=1, description="Strict limit of models resident in memory simultaneously"
+    )
+    ollama_num_parallel: int = Field(
+        default=1, description="Strict limit of concurrent inference requests to preserve VRAM"
+    )
+    ollama_timeout_seconds: float = Field(
+        default=10.0, description="Maximum wall-clock seconds to wait for Ollama response before fallback"
+    )
+
+    # Vector Embeddings (CPU-first for MVP)
+    embedding_model: str = Field(
+        default="all-MiniLM-L6-v2",
+        description="Sentence-transformers embedding model for pgvector semantic search (384 dimensions)",
+    )
+    embedding_device: str = Field(
+        default="cpu", description="Compute device for embedding inference (CPU-only to save VRAM)"
+    )
+
+    # Optional Cloud LLM (Gemini API)
+    gemini_api_key: SecretStr | None = Field(default=None, description="Optional Google Gemini API key")
+    use_gemini_for_rca: bool = Field(default=False, description="Whether to route RCA narratives to Gemini")
+
+    # Observability
+    otel_service_name: str = Field(default="agentic-reliability-platform", description="OpenTelemetry service name")
+    otel_exporter_otlp_endpoint: str = Field(default="http://localhost:4317", description="OTLP collector gRPC/HTTP endpoint")
+    prometheus_enabled: bool = Field(default=True, description="Expose Prometheus metrics endpoint at /metrics")
+
+    # Tool Execution Allowlist (AGENTS.md Section 8.3)
+    allowed_tools: frozenset[str] = frozenset({
+        "query_telemetry",
+        "search_similar_failures",
+        "execute_retry_strategy",
+        "notify_on_call",
+        "checkpoint_restore",
+        "context_compress",
+    })
+
+
+settings = Settings()
+
