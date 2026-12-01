@@ -204,3 +204,59 @@ def test_rca_modules_never_import_recovery_actions() -> None:
     assert "RecoveryAction" not in combined
     assert "recovery_service" not in combined
 
+
+@pytest.mark.asyncio
+async def test_ollama_circuit_breaker_opens_and_recovers_after_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import settings
+
+    OllamaRcaClient.reset_circuit_breaker()
+    monkeypatch.setattr(settings, "ollama_circuit_failure_threshold", 2)
+    monkeypatch.setattr(settings, "ollama_circuit_cooldown_seconds", 0.05)
+
+    bundle = _make_bundle()
+    call_count = 0
+
+    async def _failing_post(*_args, **_kwargs):
+        nonlocal call_count
+        call_count += 1
+        raise RuntimeError("Connection refused")
+
+    with patch("httpx.AsyncClient.post", side_effect=_failing_post):
+        out1, _ = await OllamaRcaClient.generate_grounded_rca("confirmed", "failed", bundle.evidence_items)
+        out2, _ = await OllamaRcaClient.generate_grounded_rca("confirmed", "failed", bundle.evidence_items)
+        assert out1 is None and out2 is None
+        assert call_count == 2
+        assert OllamaRcaClient.is_circuit_open() is True
+
+        # While circuit is open, post() must NOT be called (fast <5ms fallback)
+        out3, fast_ms = await OllamaRcaClient.generate_grounded_rca("confirmed", "failed", bundle.evidence_items)
+        assert out3 is None
+        assert call_count == 2
+        assert fast_ms < 20.0
+
+    # Wait for cooldown expiry -> half-open probe succeeds and closes circuit
+    import asyncio
+    await asyncio.sleep(0.06)
+    assert OllamaRcaClient.is_circuit_open() is False
+
+    valid_json = (
+        '{"summary":"Timeout","primary_hypothesis":{"category":"tool_timeout",'
+        '"description":"Tool timed out","supporting_evidence_ids":["ev_tool_1"],'
+        '"contradicting_evidence_ids":[],"confidence":0.8,'
+        '"uncertainty_explanation":"Grounded","diagnostic_checks":[]},'
+        '"alternative_hypotheses":[],"missing_evidence":[],"recommended_checks":[]}'
+    )
+
+    class _GoodResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"message": {"content": valid_json}}
+
+    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_GoodResp())):
+        out4, _ = await OllamaRcaClient.generate_grounded_rca("confirmed", "failed", bundle.evidence_items)
+        assert out4 is not None
+        assert OllamaRcaClient.is_circuit_open() is False
+    OllamaRcaClient.reset_circuit_breaker()
+

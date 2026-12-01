@@ -171,3 +171,70 @@ async def test_rca_redis_worker_isolation_and_pending_recovery() -> None:
     finally:
         await redis_client.delete(test_stream)
         await redis_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_provisional_early_to_mid_to_confirmed_lifecycle_preserves_history(
+    db_session: AsyncSession,
+) -> None:
+    """Prove early_step_2 -> mid_50pct -> confirmed preserves all 3 reports with supersession links."""
+    ShadowPredictionService.load_model("ml/artifacts/shadow_checkpoint_v1")
+    sim = await AgentService.run_simulation(
+        SimulateExecutionRequest(
+            scenario="success",
+            seed=303,
+            persist_to_db=True,
+            publish_to_stream=False,
+        ),
+        db=db_session,
+        producer=None,
+    )
+    exec_id = sim.execution_id
+
+    pred_early = await ShadowPredictionService.evaluate_checkpoint(exec_id, "early_step_2", db_session)
+    pred_mid = await ShadowPredictionService.evaluate_checkpoint(exec_id, "mid_50pct", db_session)
+    assert pred_early is not None and pred_mid is not None
+
+    r_early = await RcaService.analyze_execution(
+        execution_id=exec_id,
+        db=db_session,
+        analysis_type="predictive",
+        prediction_id=pred_early.prediction_id,
+        checkpoint_policy="early_step_2",
+        cutoff_time=pred_early.checkpoint_timestamp,
+    )
+    assert r_early is not None
+    assert r_early.rca_status == "provisional"
+    assert r_early.checkpoint_policy == "early_step_2"
+
+    # Midpoint predictive RCA supersedes early_step_2 without overwriting it
+    r_mid = await RcaService.analyze_execution(
+        execution_id=exec_id,
+        db=db_session,
+        analysis_type="predictive",
+        prediction_id=pred_mid.prediction_id,
+        checkpoint_policy="mid_50pct",
+        cutoff_time=pred_mid.checkpoint_timestamp,
+    )
+    assert r_mid is not None
+    assert r_mid.report_id != r_early.report_id
+    assert r_mid.rca_status == "provisional"
+    await db_session.refresh(r_early)
+    assert r_early.rca_status == "superseded"
+    assert r_early.superseded_by_report_id == r_mid.report_id
+    assert r_early.evidence_cutoff_at == pred_early.checkpoint_timestamp
+
+    # Confirmed RCA after execution succeeds supersedes mid_50pct without overwriting it
+    r_conf = await RcaService.analyze_execution(
+        execution_id=exec_id,
+        db=db_session,
+        analysis_type="confirmed",
+    )
+    assert r_conf is not None
+    assert r_conf.rca_status in ("completed", "inconclusive")
+    await db_session.refresh(r_mid)
+    assert r_mid.rca_status == "superseded"
+    assert r_mid.superseded_by_report_id == r_conf.report_id
+
+    all_reports = await RcaService.get_reports_for_execution(exec_id, db_session)
+    assert len(all_reports) == 3

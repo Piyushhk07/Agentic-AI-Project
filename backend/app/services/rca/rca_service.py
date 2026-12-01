@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 import numpy as np
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -417,19 +417,33 @@ class RcaService:
         db: AsyncSession,
         analysis_type: AnalysisType = "confirmed",
         prediction_id: uuid.UUID | None = None,
+        checkpoint_policy: str | None = None,
         cutoff_time: datetime | None = None,
     ) -> RcaReport | None:
         """Run full 3-layer RCA for *execution_id* and persist idempotently."""
         t0 = time.perf_counter()
 
-        existing = (
-            await db.execute(
-                select(RcaReport).where(
-                    RcaReport.execution_id == execution_id,
-                    RcaReport.analysis_type == analysis_type,
-                )
+        resolved_policy = checkpoint_policy
+        if analysis_type == "predictive" and resolved_policy is None and prediction_id is not None:
+            pred_row = await db.get(ShadowPrediction, prediction_id)
+            if pred_row is not None:
+                resolved_policy = pred_row.checkpoint_policy
+        if analysis_type == "predictive" and resolved_policy is None:
+            resolved_policy = "early_step_2"
+
+        if analysis_type == "confirmed":
+            existing_stmt = select(RcaReport).where(
+                RcaReport.execution_id == execution_id,
+                RcaReport.analysis_type == "confirmed",
             )
-        ).scalar_one_or_none()
+        else:
+            existing_stmt = select(RcaReport).where(
+                RcaReport.execution_id == execution_id,
+                RcaReport.analysis_type == "predictive",
+                RcaReport.checkpoint_policy == resolved_policy,
+            )
+
+        existing = (await db.execute(existing_stmt)).scalar_one_or_none()
         if existing is not None:
             return existing
 
@@ -516,6 +530,7 @@ class RcaService:
             "execution_id": execution_id,
             "agent_id": bundle.agent_id,
             "prediction_id": prediction_id,
+            "checkpoint_policy": resolved_policy if analysis_type == "predictive" else None,
             "analysis_type": analysis_type,
             "rca_status": rca_status,
             "failure_stage": failure_stage,
@@ -531,24 +546,48 @@ class RcaService:
             "llm_assisted": llm_assisted,
         }
 
-        stmt = (
-            pg_insert(RcaReport)
-            .values(row_values)
-            .on_conflict_do_nothing(index_elements=["execution_id", "analysis_type"])
-        )
-        await db.execute(stmt)
-        await db.commit()
-
-        cls._stats.record(total_ms=total_ms, rejected=rejected_count)
-
-        saved = (
-            await db.execute(
-                select(RcaReport).where(
-                    RcaReport.execution_id == execution_id,
-                    RcaReport.analysis_type == analysis_type,
+        if analysis_type == "confirmed":
+            stmt = (
+                pg_insert(RcaReport)
+                .values(row_values)
+                .on_conflict_do_nothing(
+                    index_elements=["execution_id"],
+                    index_where=text("analysis_type = 'confirmed'"),
                 )
             )
-        ).scalar_one_or_none()
+        else:
+            stmt = (
+                pg_insert(RcaReport)
+                .values(row_values)
+                .on_conflict_do_nothing(
+                    index_elements=["execution_id", "checkpoint_policy"],
+                    index_where=text("analysis_type = 'predictive'"),
+                )
+            )
+        insert_result = await db.execute(stmt)
+        await db.commit()
+
+        saved = (await db.execute(existing_stmt)).scalar_one_or_none()
+
+        # Supersede prior provisional predictive reports (preserving their history & cutoff)
+        if saved is not None and int(insert_result.rowcount or 0) > 0:
+            await db.execute(
+                update(RcaReport)
+                .where(
+                    RcaReport.execution_id == execution_id,
+                    RcaReport.report_id != saved.report_id,
+                    RcaReport.analysis_type == "predictive",
+                    RcaReport.rca_status == "provisional",
+                )
+                .values(
+                    rca_status="superseded",
+                    superseded_by_report_id=saved.report_id,
+                )
+            )
+            await db.commit()
+            await db.refresh(saved)
+
+        cls._stats.record(total_ms=total_ms, rejected=rejected_count)
         return saved
 
     @classmethod

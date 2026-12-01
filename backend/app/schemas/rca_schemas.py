@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 AnalysisType = Literal["confirmed", "predictive"]
 RcaStatusType = Literal[
-    "queued", "processing", "provisional", "completed", "inconclusive", "failed"
+    "queued", "processing", "provisional", "superseded", "completed", "inconclusive", "failed"
 ]
 AnalysisMethodType = Literal["deterministic", "llm_assisted", "hybrid"]
 SeverityType = Literal["low", "medium", "high", "critical"]
@@ -90,6 +90,8 @@ class RcaReportResponse(BaseModel):
     execution_id: uuid.UUID
     agent_id: uuid.UUID | None = None
     prediction_id: uuid.UUID | None = None
+    checkpoint_policy: str | None = None
+    superseded_by_report_id: uuid.UUID | None = None
     analysis_type: AnalysisType = "confirmed"
     rca_status: RcaStatusType = "completed"
     failure_stage: str | None = None

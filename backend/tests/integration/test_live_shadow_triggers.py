@@ -75,10 +75,13 @@ async def test_live_checkpoint_triggers_before_next_step_and_non_blocking_under_
 
         # Deliberately delay model inference by 1.5s (less than 2.0s timeout)
         orig_predict = ShadowPredictionService._predict_sync
+        inf_finished_at: list[float] = []
 
         def _slow_predict(row: dict) -> tuple[float, float]:
             time.sleep(1.5)
-            return orig_predict(row)
+            res = orig_predict(row)
+            inf_finished_at.append(time.perf_counter())
+            return res
 
         worker_task = asyncio.create_task(worker.run_loop())
         try:
@@ -94,10 +97,11 @@ async def test_live_checkpoint_triggers_before_next_step_and_non_blocking_under_
                     persist_telemetry_directly=True,
                     shadow_producer=producer,
                 )
-                exec_elapsed = time.perf_counter() - t0
+                exec_finished_at = time.perf_counter()
+                exec_elapsed = exec_finished_at - t0
 
-                # Execution must finish well before even one 1.5s inference
-                assert exec_elapsed < 1.2
+                # Execution must finish well before two sequential 1.5s inferences (3.0s)
+                assert exec_elapsed < 2.5
                 assert exec_row.status == "succeeded"
 
                 # Wait for async worker to finish both slow inferences

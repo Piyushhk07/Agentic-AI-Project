@@ -1,8 +1,8 @@
 """Local Ollama LLM Client for Evidence-Grounded RCA (Layer 2).
 
-Uses ``qwen2.5:1.5b-instruct-q4_K_M`` with bounded 2048-token context,
-single-request concurrency (GTX 1650 4 GB VRAM constraint), strict JSON
-output, prompt-injection delimiters, and graceful fallback when unavailable.
+Hardened with fast connect timeout, bounded request timeout, cached health
+status, and a cooldown circuit breaker so offline Ollama falls back to
+deterministic RCA in <1 ms once open and recovers automatically after cooldown.
 """
 
 from __future__ import annotations
@@ -33,9 +33,13 @@ class LlmRcaOutput(BaseModel):
 
 
 class OllamaRcaClient:
-    """Async client for local Ollama inference with strict hardware & safety guards."""
+    """Async client for local Ollama inference with circuit breaker & health cache."""
 
     _semaphore: asyncio.Semaphore | None = None
+    _consecutive_failures: int = 0
+    _circuit_open_until: float | None = None
+    _cached_health: bool | None = None
+    _cached_health_at: float = 0.0
 
     @classmethod
     def _get_semaphore(cls) -> asyncio.Semaphore:
@@ -43,14 +47,66 @@ class OllamaRcaClient:
             cls._semaphore = asyncio.Semaphore(max(1, settings.ollama_num_parallel))
         return cls._semaphore
 
-    @staticmethod
-    async def check_health() -> bool:
-        """Return True if local Ollama responds on /api/tags within 1.5s."""
+    @classmethod
+    def reset_circuit_breaker(cls) -> None:
+        """Reset circuit breaker and health cache (used in tests and recovery)."""
+        cls._consecutive_failures = 0
+        cls._circuit_open_until = None
+        cls._cached_health = None
+        cls._cached_health_at = 0.0
+
+    @classmethod
+    def is_circuit_open(cls) -> bool:
+        """Return True if circuit breaker is currently within its cooldown window."""
+        if cls._circuit_open_until is None:
+            return False
+        if time.monotonic() >= cls._circuit_open_until:
+            # Cooldown expired -> half-open, allow next probe
+            return False
+        return True
+
+    @classmethod
+    def _record_success(cls) -> None:
+        cls._consecutive_failures = 0
+        cls._circuit_open_until = None
+        cls._cached_health = True
+        cls._cached_health_at = time.monotonic()
+
+    @classmethod
+    def _record_failure(cls) -> None:
+        cls._consecutive_failures += 1
+        cls._cached_health = False
+        cls._cached_health_at = time.monotonic()
+        if cls._consecutive_failures >= settings.ollama_circuit_failure_threshold:
+            cls._circuit_open_until = (
+                time.monotonic() + settings.ollama_circuit_cooldown_seconds
+            )
+
+    @classmethod
+    async def check_health(cls, use_cache: bool = True) -> bool:
+        """Return True if local Ollama responds on /api/tags and has target model."""
+        now = time.monotonic()
+        if (
+            use_cache
+            and cls._cached_health is not None
+            and (now - cls._cached_health_at) < settings.ollama_health_cache_ttl_seconds
+        ):
+            return cls._cached_health
+
+        timeout = httpx.Timeout(
+            timeout=1.5,
+            connect=settings.ollama_connect_timeout_seconds,
+        )
         try:
-            async with httpx.AsyncClient(timeout=1.5) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
-                return resp.status_code == 200
+                ok = resp.status_code == 200
+            cls._cached_health = ok
+            cls._cached_health_at = time.monotonic()
+            return ok
         except Exception:
+            cls._cached_health = False
+            cls._cached_health_at = time.monotonic()
             return False
 
     @staticmethod
@@ -99,8 +155,11 @@ class OllamaRcaClient:
         observed_status: str,
         evidence_items: list[EvidenceItem],
     ) -> tuple[LlmRcaOutput | None, float]:
-        """Call local Ollama and validate JSON output; returns (output_or_none, latency_ms)."""
+        """Call local Ollama with circuit breaker; returns (output_or_none, latency_ms)."""
         t0 = time.perf_counter()
+        if cls.is_circuit_open():
+            return None, round((time.perf_counter() - t0) * 1000.0, 3)
+
         messages = cls.build_prompt(analysis_type, observed_status, evidence_items)
         payload: dict[str, Any] = {
             "model": settings.ollama_rca_model,
@@ -112,10 +171,14 @@ class OllamaRcaClient:
                 "temperature": 0.1,
             },
         }
+        timeout = httpx.Timeout(
+            timeout=settings.ollama_timeout_seconds,
+            connect=settings.ollama_connect_timeout_seconds,
+        )
         sem = cls._get_semaphore()
         try:
             async with sem:
-                async with httpx.AsyncClient(timeout=settings.ollama_timeout_seconds) as client:
+                async with httpx.AsyncClient(timeout=timeout) as client:
                     resp = await client.post(
                         f"{settings.ollama_base_url.rstrip('/')}/api/chat",
                         json=payload,
@@ -124,10 +187,11 @@ class OllamaRcaClient:
                     data = resp.json()
             raw_content = data.get("message", {}).get("content", "")
             parsed = LlmRcaOutput.model_validate_json(raw_content)
+            cls._record_success()
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             return parsed, elapsed_ms
         except Exception as exc:
+            cls._record_failure()
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             logger.debug("Ollama RCA fallback to deterministic (%s): %s", type(exc).__name__, exc)
             return None, elapsed_ms
-

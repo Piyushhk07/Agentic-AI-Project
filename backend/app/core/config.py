@@ -80,6 +80,18 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: float = Field(
         default=10.0, description="Maximum wall-clock seconds to wait for Ollama response before fallback"
     )
+    ollama_connect_timeout_seconds: float = Field(
+        default=0.5, description="Fast TCP connect timeout in seconds for local Ollama"
+    )
+    ollama_health_cache_ttl_seconds: float = Field(
+        default=15.0, description="TTL in seconds for cached Ollama health status"
+    )
+    ollama_circuit_failure_threshold: int = Field(
+        default=2, description="Consecutive Ollama failures before opening circuit breaker"
+    )
+    ollama_circuit_cooldown_seconds: float = Field(
+        default=30.0, description="Cooldown in seconds before half-open Ollama retry"
+    )
 
     # Vector Embeddings (CPU-first for MVP)
     embedding_model: str = Field(

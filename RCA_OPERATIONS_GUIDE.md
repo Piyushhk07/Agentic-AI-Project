@@ -17,5 +17,10 @@
 ## 3. Security & Prompt-Injection Protections
 - Secrets (`Bearer ...`, `sk-...`, `api_key=...`) are redacted via `sanitize_text()`.
 - Untrusted log/tool summaries are isolated inside `<untrusted_evidence>` tags and system instructions forbid following commands embedded in telemetry.
-- Set `RCA_ENABLED=false` in `.env` to disable the RCA worker safely.
+## 4. Ollama Circuit Breaker & Validation Commands
+- **Circuit Breaker:** `OLLAMA_CONNECT_TIMEOUT_SECONDS=0.5`, `OLLAMA_HEALTH_CACHE_TTL_SECONDS=15.0`, `OLLAMA_CIRCUIT_FAILURE_THRESHOLD=2`, `OLLAMA_CIRCUIT_COOLDOWN_SECONDS=30.0`. After 2 consecutive failures, Ollama calls short-circuit in `<1 ms` to deterministic RCA for 30s, then automatically probe half-open on the next request.
+- **Focused RCA Tests (Windows `.venv`):**
+  `.\.venv\Scripts\python.exe -m pytest backend/tests/unit/test_rca_pipeline.py backend/tests/integration/test_rca_pipeline_api.py -v --tb=short`
+- **Live Ollama Validation (requires `ollama serve` + `ollama pull qwen2.5:1.5b-instruct-q4_K_M`):**
+  `.\.venv\Scripts\python.exe scripts/validate_ollama_rca.py`
 

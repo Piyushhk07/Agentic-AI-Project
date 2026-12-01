@@ -32,7 +32,6 @@ from sqlalchemy import (
     Index,
     String,
     Text,
-    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -47,13 +46,12 @@ class RcaReport(Base):
     __tablename__ = "rca_reports"
 
     __table_args__ = (
-        UniqueConstraint("execution_id", "analysis_type", name="uq_rca_reports_exec_type"),
         CheckConstraint(
             "analysis_type IN ('confirmed', 'predictive')",
             name="rca_reports_analysis_type_check",
         ),
         CheckConstraint(
-            "rca_status IN ('queued', 'processing', 'provisional', 'completed', "
+            "rca_status IN ('queued', 'processing', 'provisional', 'superseded', 'completed', "
             "'inconclusive', 'failed')",
             name="rca_reports_status_check",
         ),
@@ -65,6 +63,19 @@ class RcaReport(Base):
         Index("idx_rca_reports_evidence_gin", "evidence", postgresql_using="gin"),
         Index("idx_rca_reports_exec_type", "execution_id", "analysis_type"),
         Index("idx_rca_reports_status_time", "rca_status", "diagnosed_at"),
+        Index(
+            "uq_rca_reports_confirmed_exec",
+            "execution_id",
+            unique=True,
+            postgresql_where="analysis_type = 'confirmed'",
+        ),
+        Index(
+            "uq_rca_reports_predictive_exec_policy",
+            "execution_id",
+            "checkpoint_policy",
+            unique=True,
+            postgresql_where="analysis_type = 'predictive'",
+        ),
     )
 
     report_id: Mapped[uuid.UUID] = mapped_column(
@@ -96,6 +107,16 @@ class RcaReport(Base):
             "shadow_predictions.prediction_id",
             ondelete="SET NULL",
             name="fk_rca_reports_prediction_id",
+        ),
+        nullable=True,
+    )
+    checkpoint_policy: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    superseded_by_report_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "rca_reports.report_id",
+            ondelete="SET NULL",
+            name="fk_rca_reports_superseded_by",
         ),
         nullable=True,
     )

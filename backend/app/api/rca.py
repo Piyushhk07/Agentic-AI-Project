@@ -96,6 +96,7 @@ async def request_predictive_rca(
         db=db,
         analysis_type="predictive",
         prediction_id=pred.prediction_id,
+        checkpoint_policy=pred.checkpoint_policy,
         cutoff_time=pred.checkpoint_timestamp,
     )
     return RcaEnqueueResponse(
