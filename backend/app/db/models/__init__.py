@@ -13,8 +13,10 @@ from app.db.models.prediction import FailurePrediction
 from app.db.models.rca import RcaReport
 from app.db.models.recovery import RecoveryAction
 from app.db.models.recovery_approval import RecoveryApproval
+from app.db.models.recovery_attempt import RecoveryExecutionAttempt
 from app.db.models.recovery_proposal import RecoveryProposal
 from app.db.models.shadow_prediction import ShadowPrediction
+from app.db.models.simulator_mutation import SimulatorMutation
 from app.db.models.simulator_state import SimulatorState
 from app.db.models.telemetry import TelemetryEvent
 
@@ -28,10 +30,11 @@ __all__ = [
     "RcaReport",
     "RecoveryAction",
     "RecoveryApproval",
+    "RecoveryExecutionAttempt",
     "RecoveryProposal",
     "ShadowPrediction",
+    "SimulatorMutation",
     "SimulatorState",
     "TelemetryEvent",
     "ToolCall",
 ]
-

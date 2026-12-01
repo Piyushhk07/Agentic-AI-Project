@@ -22,7 +22,9 @@ from app.db.models.audit import AuditLog
 from app.db.models.execution import Execution
 from app.db.models.recovery import RecoveryAction
 from app.db.models.recovery_approval import RecoveryApproval
+from app.db.models.recovery_attempt import RecoveryExecutionAttempt
 from app.db.models.recovery_proposal import RecoveryProposal
+from app.db.models.simulator_mutation import SimulatorMutation
 from app.db.models.simulator_state import SimulatorState
 from app.schemas.recovery_schemas import (
     AuditEventResponse,
@@ -281,7 +283,9 @@ class RecoveryExecutionService:
                 expected_impact="None",
                 reversible=False,
                 execution_enabled=settings.recovery_execution_enabled,
-                validation_errors=[f"Strategy '{proposal.strategy_id}' has no registered simulator adapter"],
+                validation_errors=[
+                    f"Strategy '{proposal.strategy_id}' has no registered simulator adapter"
+                ],
             )
 
         pre_ok, pre_err = adapter.check_preconditions(proposal.execution_id, ctx, reg)
@@ -294,7 +298,10 @@ class RecoveryExecutionService:
             proposal.proposal_status,
             proposal.proposal_status,
             f"Dry-run completed (preconditions_satisfied={pre_ok})",
-            metadata={"strategy_id": proposal.strategy_id, "proposal_version": proposal.proposal_version},
+            metadata={
+                "strategy_id": proposal.strategy_id,
+                "proposal_version": proposal.proposal_version,
+            },
         )
         await db.commit()
 
@@ -322,6 +329,7 @@ class RecoveryExecutionService:
         idempotency_key: str | None = None,
         context: dict[str, Any] | None = None,
         fallback_registry: FallbackRegistry | None = None,
+        crash_point: str | None = None,
     ) -> RecoveryActionExecutionResponse:
         if not settings.recovery_execution_enabled:
             await cls._audit(
@@ -370,7 +378,9 @@ class RecoveryExecutionService:
                 select(RecoveryAction).where(
                     RecoveryAction.proposal_id == proposal_id,
                     RecoveryAction.is_dry_run.is_(False),
-                    RecoveryAction.status.in_(["pending", "awaiting_approval", "queued", "running"]),
+                    RecoveryAction.status.in_(
+                        ["pending", "awaiting_approval", "queued", "running"]
+                    ),
                 )
             )
         ).scalar_one_or_none()
@@ -472,7 +482,10 @@ class RecoveryExecutionService:
             "queued",
             "running",
             f"Started persistent sandboxed adapter '{proposal.strategy_id}'",
-            metadata={"proposal_id": str(proposal.proposal_id), "proposal_version": proposal.proposal_version},
+            metadata={
+                "proposal_id": str(proposal.proposal_id),
+                "proposal_version": proposal.proposal_version,
+            },
         )
         await db.commit()
 
@@ -483,7 +496,13 @@ class RecoveryExecutionService:
             action.completed_at = datetime.now(UTC)
             action.outcome = {"reason": "Aborted at safe boundary (kill switch or cancellation)"}
             await cls._audit(
-                db, "recovery_action", action.action_id, "cancel", reviewer_id, "running", "cancelled"
+                db,
+                "recovery_action",
+                action.action_id,
+                "cancel",
+                reviewer_id,
+                "running",
+                "cancelled",
             )
             await db.commit()
             await db.refresh(action)
@@ -499,14 +518,38 @@ class RecoveryExecutionService:
 
         last_result = None
         timed_out = False
+        active_attempt_row: RecoveryExecutionAttempt | None = None
         for attempt in range(1, max_attempts + 1):
             action.attempt_number = attempt
+            attempt_row = RecoveryExecutionAttempt(
+                attempt_id=uuid.uuid4(),
+                recovery_action_id=action.action_id,
+                attempt_number=attempt,
+                idempotency_key=f"{idem_key}:attempt:{attempt}",
+                attempt_status="started",
+            )
+            db.add(attempt_row)
+            await db.commit()
+            active_attempt_row = attempt_row
+
+            if crash_point == "before_mutation":
+                raise RuntimeError("Simulated crash at point A: before_mutation")
+
+            await db.refresh(action)
             if not settings.recovery_execution_enabled or action.cancel_requested:
+                attempt_row.attempt_status = "cancelled"
+                attempt_row.completed_at = datetime.now(UTC)
                 action.status = "cancelled"
                 action.completed_at = datetime.now(UTC)
                 action.outcome = {"reason": "Cooperatively cancelled at attempt boundary"}
                 await cls._audit(
-                    db, "recovery_action", action.action_id, "cancel", reviewer_id, "running", "cancelled"
+                    db,
+                    "recovery_action",
+                    action.action_id,
+                    "cancel",
+                    reviewer_id,
+                    "running",
+                    "cancelled",
                 )
                 await db.commit()
                 await db.refresh(action)
@@ -519,6 +562,11 @@ class RecoveryExecutionService:
                 )
                 if last_result.status in ("succeeded", "requires_manual_intervention"):
                     break
+                attempt_row.attempt_status = "failed"
+                attempt_row.error_details = str(
+                    last_result.outcome.get("error") or last_result.status
+                )
+                attempt_row.completed_at = datetime.now(UTC)
                 if attempt < max_attempts:
                     await cls._audit(
                         db,
@@ -530,8 +578,14 @@ class RecoveryExecutionService:
                         "running",
                         f"Retry scheduled (attempt {attempt + 1}/{max_attempts})",
                     )
+                await db.commit()
             except TimeoutError:
                 timed_out = True
+                attempt_row.attempt_status = "timed_out"
+                attempt_row.error_details = (
+                    f"Adapter timed out after {settings.recovery_execution_timeout_seconds}s"
+                )
+                attempt_row.completed_at = datetime.now(UTC)
                 await cls._audit(
                     db,
                     "recovery_action",
@@ -557,17 +611,64 @@ class RecoveryExecutionService:
             action.outcome = {"error": "Sandboxed recovery execution timed out"}
             action.verification_status = "verified_failure"
             action.verification_details = {"reason": "Execution timed out"}
-        else:
-            pre_ver, post_ver = await PersistentSimulatorStateStore.commit_sandbox_mutation(
+        elif active_attempt_row is not None:
+            # Check pre-commit cancellation before mutating persistent state
+            if not settings.recovery_execution_enabled or action.cancel_requested:
+                active_attempt_row.attempt_status = "cancelled"
+                active_attempt_row.completed_at = datetime.now(UTC)
+                action.status = "cancelled"
+                action.completed_at = datetime.now(UTC)
+                action.outcome = {"reason": "Cancelled before state mutation commit"}
+                await cls._audit(
+                    db,
+                    "recovery_action",
+                    action.action_id,
+                    "cancel",
+                    reviewer_id,
+                    "running",
+                    "cancelled",
+                )
+                await db.commit()
+                await db.refresh(action)
+                return RecoveryActionExecutionResponse.model_validate(action)
+
+            mutation_idempotency = f"mut:{idem_key}"
+            (
+                mutation,
+                was_duplicate,
+            ) = await PersistentSimulatorStateStore.commit_mutation_with_ledger(
                 execution_id=proposal.execution_id,
                 expected_version=expected_ver,
                 sandbox=sandbox,
+                recovery_action_id=action.action_id,
+                attempt_id=active_attempt_row.attempt_id,
+                proposal_id=proposal.proposal_id,
+                proposal_version=proposal.proposal_version,
+                approved_content_hash=proposal.content_hash,
+                idempotency_key=mutation_idempotency,
+                mutation_type=proposal.strategy_id,
+                target_resource=f"execution:{proposal.execution_id}",
                 db=db,
             )
+            if crash_point == "before_commit":
+                raise RuntimeError("Simulated crash at point B: before_commit")
+
+            pre_ver = mutation.pre_state_version
+            post_ver = mutation.post_state_version
+            active_attempt_row.mutation_id = mutation.mutation_id
             action.pre_state_version = pre_ver
             action.post_state_version = post_ver
             action.prior_state = prior_snapshot
-            action.outcome = last_result.outcome
+            action.outcome = {
+                **dict(last_result.outcome or {}),
+                "mutation_id": str(mutation.mutation_id),
+                "duplicate_mutation_prevented": was_duplicate,
+            }
+            # Commit state + ledger atomically before verification so post-commit crashes preserve them
+            await db.commit()
+
+            if crash_point == "after_commit_before_verify":
+                raise RuntimeError("Simulated crash at point C: after_commit_before_verify")
 
             ver = RecoveryVerificationService.verify(
                 proposal.strategy_id,
@@ -583,7 +684,15 @@ class RecoveryExecutionService:
                 "actual_outcome": ver.actual_outcome,
                 "supporting_evidence": ver.supporting_evidence,
                 "verified_at": ver.verified_at.isoformat(),
+                "mutation_id": str(mutation.mutation_id),
             }
+            await db.commit()
+
+            if crash_point == "after_verify_before_complete":
+                raise RuntimeError("Simulated crash at point D: after_verify_before_complete")
+
+            # Post-commit: even if cancel_requested arrived after commit, preserve committed mutation
+            await db.refresh(action)
             if last_result.status == "requires_manual_intervention":
                 action.status = "requires_manual_intervention"
             elif ver.verification_status == "verified_success":
@@ -592,7 +701,15 @@ class RecoveryExecutionService:
                 action.status = "partially_succeeded"
             else:
                 action.status = "failed"
+            active_attempt_row.attempt_status = (
+                "succeeded" if action.status in ("succeeded", "partially_succeeded") else "failed"
+            )
+            active_attempt_row.completed_at = datetime.now(UTC)
             action.completed_at = datetime.now(UTC)
+            if action.cancel_requested:
+                action.outcome["post_commit_cancel_note"] = (
+                    "Cancellation requested after durable mutation commit; committed state preserved"
+                )
 
             await cls._audit(
                 db,
@@ -617,14 +734,12 @@ class RecoveryExecutionService:
         reviewer_id: str,
         db: AsyncSession,
     ) -> RecoveryActionExecutionResponse:
-        stmt = (
-            select(RecoveryAction)
-            .where(RecoveryAction.action_id == action_id)
-            .with_for_update()
-        )
+        stmt = select(RecoveryAction).where(RecoveryAction.action_id == action_id).with_for_update()
         action = (await db.execute(stmt)).scalar_one_or_none()
         if action is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recovery action not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Recovery action not found"
+            )
         if action.status in TERMINAL_ACTION_STATES:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -659,7 +774,9 @@ class RecoveryExecutionService:
     ) -> RollbackApprovalResponse:
         action = await db.get(RecoveryAction, action_id)
         if action is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recovery action not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Recovery action not found"
+            )
         if action.status != "succeeded":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -697,7 +814,9 @@ class RecoveryExecutionService:
             approval_type="rollback",
             target_action_id=action_id,
             reviewer_id=reviewer_id,
-            decision_reason=sanitize_text(decision_reason, max_len=500) if decision_reason else None,
+            decision_reason=sanitize_text(decision_reason, max_len=500)
+            if decision_reason
+            else None,
             is_valid=True,
         )
         db.add(rb_app)
@@ -723,15 +842,14 @@ class RecoveryExecutionService:
         reviewer_id: str,
         reason: str | None,
         db: AsyncSession,
+        crash_point: str | None = None,
     ) -> RecoveryActionExecutionResponse:
-        stmt = (
-            select(RecoveryAction)
-            .where(RecoveryAction.action_id == action_id)
-            .with_for_update()
-        )
+        stmt = select(RecoveryAction).where(RecoveryAction.action_id == action_id).with_for_update()
         action = (await db.execute(stmt)).scalar_one_or_none()
         if action is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recovery action not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Recovery action not found"
+            )
         if action.rollback_status == "rolled_back":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -793,7 +911,10 @@ class RecoveryExecutionService:
         state_row = await PersistentSimulatorStateStore.get_or_init_state(
             action.execution_id, db, for_update=True
         )
-        if action.post_state_version is not None and state_row.state_version != action.post_state_version:
+        if (
+            action.post_state_version is not None
+            and state_row.state_version != action.post_state_version
+        ):
             await cls._audit(
                 db,
                 "recovery_action",
@@ -813,15 +934,75 @@ class RecoveryExecutionService:
                 ),
             )
 
+        orig_mutation = (
+            await db.execute(
+                select(SimulatorMutation)
+                .where(
+                    SimulatorMutation.recovery_action_id == action.action_id,
+                    SimulatorMutation.mutation_type != "rollback_restore",
+                    SimulatorMutation.mutation_status == "committed",
+                )
+                .order_by(SimulatorMutation.created_at.desc())
+            )
+        ).scalar_one_or_none()
+
+        max_attempt_num = int(
+            (
+                await db.execute(
+                    select(
+                        func.coalesce(func.max(RecoveryExecutionAttempt.attempt_number), 0)
+                    ).where(RecoveryExecutionAttempt.recovery_action_id == action.action_id)
+                )
+            ).scalar_one()
+            or 0
+        )
+        rb_attempt_num = max_attempt_num + 1
+        rb_attempt = RecoveryExecutionAttempt(
+            attempt_id=uuid.uuid4(),
+            recovery_action_id=action.action_id,
+            attempt_number=rb_attempt_num,
+            idempotency_key=f"rollback:{action.action_id}:attempt:{rb_attempt_num}",
+            attempt_status="started",
+        )
+        db.add(rb_attempt)
+        await db.commit()
+
         sandbox = PersistentSimulatorStateStore.to_sandbox(state_row)
         rb = await adapter.rollback(action.execution_id, sandbox, dict(action.prior_state or {}))
+        rb_mutation_id: str | None = None
         if rb.rollback_status == "rolled_back":
-            await PersistentSimulatorStateStore.commit_sandbox_mutation(
+            rb_mut, _dup = await PersistentSimulatorStateStore.commit_mutation_with_ledger(
                 execution_id=action.execution_id,
                 expected_version=state_row.state_version,
                 sandbox=sandbox,
+                recovery_action_id=action.action_id,
+                attempt_id=rb_attempt.attempt_id,
+                proposal_id=action.proposal_id,
+                proposal_version=action.proposal_version or 1,
+                approved_content_hash=action.approved_content_hash or "",
+                idempotency_key=f"mut:rollback:{action.action_id}",
+                mutation_type="rollback_restore",
+                target_resource=f"execution:{action.execution_id}",
                 db=db,
+                reversed_mutation_id=orig_mutation.mutation_id if orig_mutation else None,
             )
+            if crash_point == "during_rollback_before_commit":
+                raise RuntimeError("Simulated crash at point E: during_rollback_before_commit")
+
+            rb_mutation_id = str(rb_mut.mutation_id)
+            rb_attempt.mutation_id = rb_mut.mutation_id
+            rb_attempt.attempt_status = "succeeded"
+            rb_attempt.completed_at = datetime.now(UTC)
+            await db.commit()
+
+            if crash_point == "after_rollback_commit_before_action":
+                raise RuntimeError(
+                    "Simulated crash at point E2: after_rollback_commit_before_action"
+                )
+        else:
+            rb_attempt.attempt_status = "failed"
+            rb_attempt.error_details = rb.message
+            rb_attempt.completed_at = datetime.now(UTC)
 
         action.rollback_status = rb.rollback_status
         action.rollback_details = {
@@ -830,6 +1011,8 @@ class RecoveryExecutionService:
             "verified": rb.verified,
             "message": rb.message,
             "rollback_approval_id": str(rb_approval.approval_id),
+            "rollback_mutation_id": rb_mutation_id,
+            "reversed_mutation_id": str(orig_mutation.mutation_id) if orig_mutation else None,
             "reason": sanitize_text(reason, max_len=500) if reason else None,
         }
         prev = action.status
@@ -857,44 +1040,137 @@ class RecoveryExecutionService:
         db: AsyncSession,
     ) -> ReconciliationResponse:
         """Reconcile an interrupted or inconsistent recovery action against SimulatorState."""
-        stmt = (
-            select(RecoveryAction)
-            .where(RecoveryAction.action_id == action_id)
-            .with_for_update()
-        )
+        stmt = select(RecoveryAction).where(RecoveryAction.action_id == action_id).with_for_update()
         action = (await db.execute(stmt)).scalar_one_or_none()
         if action is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recovery action not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Recovery action not found"
+            )
 
         state_row = await PersistentSimulatorStateStore.get_or_init_state(action.execution_id, db)
+        mutations = (
+            (
+                await db.execute(
+                    select(SimulatorMutation)
+                    .where(SimulatorMutation.recovery_action_id == action.action_id)
+                    .order_by(SimulatorMutation.created_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        latest_attempt = (
+            (
+                await db.execute(
+                    select(RecoveryExecutionAttempt)
+                    .where(RecoveryExecutionAttempt.recovery_action_id == action.action_id)
+                    .order_by(RecoveryExecutionAttempt.attempt_number.desc())
+                    .limit(1)
+                )
+            )
+            .scalars()
+            .first()
+        )
 
-        if action.status == "succeeded" and action.verification_status == "verified_success":
-            rec_status = "already_committed_succeeded"
-            details = {"state_version": state_row.state_version, "post_state_version": action.post_state_version}
-        elif action.status in ("pending", "queued") and action.pre_state_version is None:
-            rec_status = "safe_to_retry"
-            details = {"reason": "No state mutation committed yet"}
-        elif action.status == "running" and action.post_state_version is not None:
-            if state_row.state_version == action.post_state_version:
-                rec_status = "already_committed_succeeded"
-                action.status = "succeeded"
-                action.completed_at = datetime.now(UTC)
-                details = {"reconciled_from": "running", "state_version": state_row.state_version}
-            else:
+        rollback_mut = next(
+            (m for m in mutations if m.mutation_type == "rollback_restore"),
+            None,
+        )
+        orig_mut = next(
+            (m for m in mutations if m.mutation_type != "rollback_restore"),
+            None,
+        )
+
+        if rollback_mut is not None and rollback_mut.mutation_status == "committed":
+            if action.status != "rolled_back":
+                action.status = "rolled_back"
+                action.rollback_status = "rolled_back"
+                action.completed_at = action.completed_at or datetime.now(UTC)
+                if latest_attempt is not None and latest_attempt.attempt_status == "started":
+                    latest_attempt.attempt_status = "succeeded"
+                    latest_attempt.mutation_id = rollback_mut.mutation_id
+                    latest_attempt.completed_at = datetime.now(UTC)
+            rec_status = "already_reversed"
+            details: dict[str, Any] = {
+                "rollback_mutation_id": str(rollback_mut.mutation_id),
+                "reversed_mutation_id": str(orig_mut.mutation_id) if orig_mut else None,
+                "state_version": state_row.state_version,
+            }
+        elif orig_mut is not None and orig_mut.mutation_status == "committed":
+            if state_row.state_version != orig_mut.post_state_version:
                 rec_status = "state_conflict"
                 action.status = "requires_manual_intervention"
                 action.completed_at = datetime.now(UTC)
                 details = {
-                    "expected_post_version": action.post_state_version,
+                    "mutation_id": str(orig_mut.mutation_id),
+                    "expected_post_version": orig_mut.post_state_version,
                     "actual_version": state_row.state_version,
                 }
-        elif action.status == "running":
+            elif action.verification_status is None or action.verification_status == "pending":
+                rec_status = "verification_pending"
+                action.pre_state_version = orig_mut.pre_state_version
+                action.post_state_version = orig_mut.post_state_version
+                action.prior_state = orig_mut.prior_state
+                if latest_attempt is not None:
+                    latest_attempt.mutation_id = orig_mut.mutation_id
+                details = {
+                    "mutation_id": str(orig_mut.mutation_id),
+                    "state_version": state_row.state_version,
+                    "reason": "Mutation committed in ledger; verification pending",
+                }
+            else:
+                if action.status == "running":
+                    if action.verification_status == "verified_success":
+                        action.status = "succeeded"
+                    elif action.verification_status == "inconclusive":
+                        action.status = "partially_succeeded"
+                    else:
+                        action.status = "failed"
+                    action.completed_at = datetime.now(UTC)
+                    if latest_attempt is not None and latest_attempt.attempt_status == "started":
+                        latest_attempt.attempt_status = (
+                            "succeeded"
+                            if action.status in ("succeeded", "partially_succeeded")
+                            else "failed"
+                        )
+                        latest_attempt.mutation_id = orig_mut.mutation_id
+                        latest_attempt.completed_at = datetime.now(UTC)
+                rec_status = (
+                    "already_committed_succeeded"
+                    if action.status == "succeeded"
+                    else "requires_manual_intervention"
+                )
+                details = {
+                    "mutation_id": str(orig_mut.mutation_id),
+                    "state_version": state_row.state_version,
+                    "post_state_version": orig_mut.post_state_version,
+                }
+        elif orig_mut is not None and orig_mut.mutation_status == "unknown_outcome":
+            rec_status = "unknown_outcome"
+            action.status = "requires_manual_intervention"
+            action.completed_at = datetime.now(UTC)
+            details = {
+                "mutation_id": str(orig_mut.mutation_id),
+                "mutation_status": orig_mut.mutation_status,
+            }
+        elif action.status in ("pending", "queued") or (
+            action.status == "running"
+            and latest_attempt is not None
+            and action.post_state_version is None
+            and orig_mut is None
+        ):
+            rec_status = "safe_to_retry"
+            if latest_attempt is not None and latest_attempt.attempt_status == "started":
+                latest_attempt.attempt_status = "failed"
+                latest_attempt.completed_at = datetime.now(UTC)
+            details = {
+                "reason": "No committed mutation in ledger; safe to retry",
+                "state_version": state_row.state_version,
+            }
+        else:
             rec_status = "requires_manual_intervention"
             action.status = "requires_manual_intervention"
             action.completed_at = datetime.now(UTC)
-            details = {"reason": "Interrupted in running state without post_state_version; do not blindly replay"}
-        else:
-            rec_status = "unknown_outcome"
             details = {"action_status": action.status, "state_version": state_row.state_version}
 
         action.reconciliation_status = rec_status
@@ -960,15 +1236,19 @@ class RecoveryExecutionService:
         if action is None:
             return None
         audit_rows = (
-            await db.execute(
-                select(AuditLog)
-                .where(
-                    AuditLog.entity_type == "recovery_action",
-                    AuditLog.entity_id == action_id,
+            (
+                await db.execute(
+                    select(AuditLog)
+                    .where(
+                        AuditLog.entity_type == "recovery_action",
+                        AuditLog.entity_id == action_id,
+                    )
+                    .order_by(AuditLog.created_at.asc())
                 )
-                .order_by(AuditLog.created_at.asc())
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         base = RecoveryActionExecutionResponse.model_validate(action)
         return RecoveryActionDetailResponse(
             **base.model_dump(),
@@ -981,13 +1261,107 @@ class RecoveryExecutionService:
         db: AsyncSession | None,
     ) -> RecoveryExecutionHealthResponse:
         active_cnt = queued_cnt = interrupted_cnt = timed_out_cnt = backlog_cnt = retries_sum = 0
+        total_mut = committed_mut = failed_mut = reversed_mut = unknown_mut = 0
+        dup_mut = awaiting_ver_mut = rb_conflicts = 0
         state_healthy = False
+        ledger_healthy = False
         if db is not None:
             try:
                 await db.execute(select(func.count(SimulatorState.execution_id)))
                 state_healthy = True
             except Exception:
                 state_healthy = False
+
+            try:
+                total_mut = int(
+                    (
+                        await db.execute(select(func.count(SimulatorMutation.mutation_id)))
+                    ).scalar_one()
+                    or 0
+                )
+                ledger_healthy = True
+            except Exception:
+                ledger_healthy = False
+
+            if ledger_healthy:
+                committed_mut = int(
+                    (
+                        await db.execute(
+                            select(func.count(SimulatorMutation.mutation_id)).where(
+                                SimulatorMutation.mutation_status == "committed"
+                            )
+                        )
+                    ).scalar_one()
+                    or 0
+                )
+                failed_mut = int(
+                    (
+                        await db.execute(
+                            select(func.count(SimulatorMutation.mutation_id)).where(
+                                SimulatorMutation.mutation_status == "failed"
+                            )
+                        )
+                    ).scalar_one()
+                    or 0
+                )
+                reversed_mut = int(
+                    (
+                        await db.execute(
+                            select(func.count(SimulatorMutation.mutation_id)).where(
+                                SimulatorMutation.mutation_status == "reversed"
+                            )
+                        )
+                    ).scalar_one()
+                    or 0
+                )
+                unknown_mut = int(
+                    (
+                        await db.execute(
+                            select(func.count(SimulatorMutation.mutation_id)).where(
+                                SimulatorMutation.mutation_status == "unknown_outcome"
+                            )
+                        )
+                    ).scalar_one()
+                    or 0
+                )
+                awaiting_ver_mut = int(
+                    (
+                        await db.execute(
+                            select(func.count(SimulatorMutation.mutation_id))
+                            .join(
+                                RecoveryAction,
+                                RecoveryAction.action_id == SimulatorMutation.recovery_action_id,
+                            )
+                            .where(
+                                SimulatorMutation.mutation_status == "committed",
+                                SimulatorMutation.mutation_type != "rollback_restore",
+                                RecoveryAction.verification_status.is_(None),
+                            )
+                        )
+                    ).scalar_one()
+                    or 0
+                )
+                rb_conflicts = int(
+                    (
+                        await db.execute(
+                            select(func.count(RecoveryAction.action_id)).where(
+                                RecoveryAction.status == "rollback_failed"
+                            )
+                        )
+                    ).scalar_one()
+                    or 0
+                )
+                dup_mut = int(
+                    (
+                        await db.execute(
+                            select(func.count(RecoveryAction.action_id)).where(
+                                RecoveryAction.reconciliation_status
+                                == "already_committed_succeeded"
+                            )
+                        )
+                    ).scalar_one()
+                    or 0
+                )
 
             active_cnt = int(
                 (
@@ -1061,5 +1435,14 @@ class RecoveryExecutionService:
             timed_out_executions=timed_out_cnt,
             reconciliation_backlog=backlog_cnt,
             total_retries=retries_sum,
+            total_mutations=total_mut,
+            committed_mutations=committed_mut,
+            failed_mutations=failed_mut,
+            reversed_mutations=reversed_mut,
+            unknown_outcome_mutations=unknown_mut,
+            duplicate_mutation_attempts=dup_mut,
+            mutations_awaiting_verification=awaiting_ver_mut,
+            rollback_conflicts=rb_conflicts,
+            mutation_ledger_healthy=ledger_healthy,
             worker_healthy=True,
         )

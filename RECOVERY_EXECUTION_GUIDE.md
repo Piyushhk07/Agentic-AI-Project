@@ -19,7 +19,14 @@
 - **Verification (`RecoveryVerificationService`):** Independently inspects `SimulatorSandboxState` (`verified_success`, `verified_failure`, `inconclusive`, `not_applicable`).
 - **Rollback (`POST /api/v1/recovery/executions/{id}/rollback`):** Supported only for reversible sandbox adapters (`apply_cooldown_and_reduce_rate`, `switch_alternative_tool`, `suspend_tool_and_inspect`), restoring `prior_state` and verifying restoration.
 
-## 3. Windows `.venv` Verification Commands
+## 3. Crash-Consistent Execution & Durable Mutation Ledger (`Task 1.6.2.2`)
+- **Attempt Tracking (`recovery_execution_attempts`):** Every execution and rollback attempt receives a distinct `attempt_id`, `attempt_number`, `idempotency_key`, and `attempt_status` (`started`, `succeeded`, `failed`, `timed_out`, `cancelled`, `unknown_outcome`).
+- **Durable Mutation Ledger (`simulator_mutations`):** `PersistentSimulatorStateStore.commit_mutation_with_ledger()` atomically updates `simulator_states`, increments `state_version`, and inserts a `SimulatorMutation` record in a single PostgreSQL transaction. Dry-runs create zero mutation or attempt rows.
+- **Ledger-Backed Reconciliation:** `reconcile_action()` inspects `RecoveryAction`, `RecoveryExecutionAttempt`, `SimulatorMutation`, and `SimulatorState` to return `already_committed_succeeded`, `safe_to_retry`, `verification_pending`, `requires_manual_intervention`, `state_conflict`, `unknown_outcome`, or `already_reversed`.
+- **Ledger-Backed Rollback:** Reversible rollbacks atomically commit a `rollback_restore` mutation and mark the original `SimulatorMutation` as `reversed` (`reversed_by_mutation_id`, `reversed_at`).
+- **Health Observability:** `GET /api/v1/recovery/execution/health` exposes `total_mutations`, `committed_mutations`, `failed_mutations`, `reversed_mutations`, `unknown_outcome_mutations`, `duplicate_mutation_attempts`, `mutations_awaiting_verification`, `rollback_conflicts`, and `mutation_ledger_healthy`.
+
+## 4. Windows `.venv` Verification Commands
 - **Migrations:** `Push-Location backend; ..\.venv\Scripts\alembic.exe upgrade head; Pop-Location`
 - **Focused Tests:** `.\.venv\Scripts\python.exe -m pytest backend/tests/unit/test_recovery_execution_adapters.py backend/tests/integration/test_recovery_execution_api.py -v --tb=short`
 - **Full Suite:** `.\.venv\Scripts\python.exe -m pytest backend/tests -v --tb=short`

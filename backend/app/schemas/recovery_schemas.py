@@ -292,5 +292,14 @@ class RecoveryExecutionHealthResponse(BaseModel):
     timed_out_executions: int = 0
     reconciliation_backlog: int = 0
     total_retries: int = 0
+    total_mutations: int = 0
+    committed_mutations: int = 0
+    failed_mutations: int = 0
+    reversed_mutations: int = 0
+    unknown_outcome_mutations: int = 0
+    duplicate_mutation_attempts: int = 0
+    mutations_awaiting_verification: int = 0
+    rollback_conflicts: int = 0
+    mutation_ledger_healthy: bool = True
     worker_healthy: bool
     auth_mode: str = "development_header_or_jwt"
