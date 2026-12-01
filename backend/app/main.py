@@ -15,6 +15,7 @@ from app.api.health import router as root_health_router
 from app.core.config import settings
 from app.services.prediction.shadow_prediction_service import ShadowPredictionService
 from app.services.prediction.shadow_stream_worker import ShadowStreamWorker
+from app.services.rca.rca_stream_worker import RcaStreamWorker
 
 
 @asynccontextmanager
@@ -23,6 +24,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     ShadowPredictionService.load_model()
     worker: ShadowStreamWorker | None = None
     worker_task: asyncio.Task[None] | None = None
+    rca_worker: RcaStreamWorker | None = None
+    rca_task: asyncio.Task[None] | None = None
+
     if settings.shadow_prediction_enabled:
         worker = ShadowStreamWorker()
         app.state.shadow_worker = worker
@@ -30,15 +34,25 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     else:
         app.state.shadow_worker = None
 
+    if settings.rca_enabled:
+        rca_worker = RcaStreamWorker()
+        app.state.rca_worker = rca_worker
+        rca_task = asyncio.create_task(rca_worker.run_loop())
+    else:
+        app.state.rca_worker = None
+
     try:
         yield
     finally:
-        if worker_task is not None:
-            worker_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await worker_task
+        for task in (worker_task, rca_task):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         if worker is not None:
             await worker.close()
+        if rca_worker is not None:
+            await rca_worker.close()
 
 
 app = FastAPI(

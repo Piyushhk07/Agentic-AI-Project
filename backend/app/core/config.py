@@ -141,6 +141,28 @@ class Settings(BaseSettings):
         description="Timeout in seconds for a single shadow inference call",
     )
 
+    # Agentic Root Cause Analysis (RCA) Pipeline (Task 1.5.1 — Read-Only)
+    rca_enabled: bool = Field(
+        default=True,
+        description="Enable read-only evidence-grounded Root Cause Analysis pipeline",
+    )
+    rca_redis_stream_key: str = Field(
+        default="telemetry:rca_requests",
+        description="Dedicated Redis Stream for async RCA requests (isolated from telemetry and shadow)",
+    )
+    rca_redis_stream_group: str = Field(
+        default="rca_consumer_group",
+        description="Redis consumer group for RCA background worker",
+    )
+    rca_worker_concurrency: int = Field(
+        default=2,
+        description="Maximum concurrent RCA jobs in the background worker",
+    )
+    rca_predictive_alert_threshold: float = Field(
+        default=0.58,
+        description="Minimum calibrated shadow probability required to trigger predictive RCA",
+    )
+
     # Tool Execution Allowlist (AGENTS.md Section 8.3)
     allowed_tools: frozenset[str] = frozenset({
         "query_telemetry",

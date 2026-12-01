@@ -1,7 +1,7 @@
-"""Root Cause Analysis report model with pgvector embedding support.
+"""Root Cause Analysis report model with structured grounding and pgvector support.
 
-Complies with DATABASE_SCHEMA.md Section 3.7 and Section 6.
-Calibrated for 384-dimensional CPU embeddings (all-MiniLM-L6-v2).
+Extends DATABASE_SCHEMA.md Section 3.7 for Task 1.5.1 (confirmed & predictive RCA,
+provisional/completed statuses, evidence cutoff, and structured report payload).
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from datetime import datetime
 try:
     from pgvector.sqlalchemy import Vector
 except ImportError:
-    # Graceful fallback when pgvector Python package is not yet installed in host environment
     from sqlalchemy.types import UserDefinedType
 
     class Vector(UserDefinedType):  # type: ignore[no-redef]
@@ -21,8 +20,9 @@ except ImportError:
         def __init__(self, dim: int = 384) -> None:
             self.dim = dim
 
-        def get_col_spec(self, **kw: object) -> str:
+        def get_col_spec(self, **_kw: object) -> str:
             return f"vector({self.dim})"
+
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -42,20 +42,29 @@ from app.db.base import Base
 
 
 class RcaReport(Base):
-    """Post-mortem Root Cause Analysis report with semantic vector embedding."""
+    """Evidence-grounded Root Cause Analysis report (confirmed or predictive)."""
 
     __tablename__ = "rca_reports"
 
     __table_args__ = (
-        UniqueConstraint("execution_id", name="rca_reports_one_per_execution"),
+        UniqueConstraint("execution_id", "analysis_type", name="uq_rca_reports_exec_type"),
         CheckConstraint(
-            "failure_type IN ('tool_timeout', 'context_overflow', 'infinite_loop', 'model_error', "
-            "'rate_limit_exhaustion', 'hallucination', 'dependency_failure', "
-            "'configuration_error', 'resource_exhaustion', 'unknown')",
-            name="rca_reports_failure_type_check",
+            "analysis_type IN ('confirmed', 'predictive')",
+            name="rca_reports_analysis_type_check",
+        ),
+        CheckConstraint(
+            "rca_status IN ('queued', 'processing', 'provisional', 'completed', "
+            "'inconclusive', 'failed')",
+            name="rca_reports_status_check",
+        ),
+        CheckConstraint(
+            "analysis_method IN ('deterministic', 'llm_assisted', 'hybrid')",
+            name="rca_reports_method_check",
         ),
         CheckConstraint("confidence BETWEEN 0.0 AND 1.0", name="rca_reports_confidence_check"),
         Index("idx_rca_reports_evidence_gin", "evidence", postgresql_using="gin"),
+        Index("idx_rca_reports_exec_type", "execution_id", "analysis_type"),
+        Index("idx_rca_reports_status_time", "rca_status", "diagnosed_at"),
     )
 
     report_id: Mapped[uuid.UUID] = mapped_column(
@@ -65,22 +74,60 @@ class RcaReport(Base):
     )
     execution_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("executions.execution_id", ondelete="CASCADE", name="fk_rca_reports_execution_id"),
+        ForeignKey(
+            "executions.execution_id",
+            ondelete="CASCADE",
+            name="fk_rca_reports_execution_id",
+        ),
         nullable=False,
     )
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "agents.agent_id",
+            ondelete="SET NULL",
+            name="fk_rca_reports_agent_id",
+        ),
+        nullable=True,
+    )
+    prediction_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "shadow_predictions.prediction_id",
+            ondelete="SET NULL",
+            name="fk_rca_reports_prediction_id",
+        ),
+        nullable=True,
+    )
+    analysis_type: Mapped[str] = mapped_column(String(32), nullable=False, default="confirmed")
+    rca_status: Mapped[str] = mapped_column(String(32), nullable=False, default="completed")
+    failure_stage: Mapped[str | None] = mapped_column(String(100), nullable=True)
     failure_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    severity: Mapped[str] = mapped_column(String(32), nullable=False, default="medium")
     root_cause: Mapped[str] = mapped_column(Text, nullable=False)
     evidence: Mapped[list[dict]] = mapped_column(JSONB, nullable=False, default=list)
+    report_payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    analysis_method: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="deterministic"
+    )
+    llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    evidence_cutoff_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     diagnosed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
     )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
     llm_assisted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
-    # pgvector column for semantic similarity search over historical failures
-    # Calibrated to 384 dimensions for all-MiniLM-L6-v2 (CPU-friendly, ~90 MB RAM, 0 MB VRAM)
     root_cause_embedding: Mapped[list[float] | None] = mapped_column(
         Vector(384),
         nullable=True,

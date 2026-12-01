@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.rca_schemas import RcaOverviewResponse
 from app.schemas.shadow_prediction_schemas import ShadowPredictionOverviewResponse
 
 # ---------------------------------------------------------------------------
@@ -169,6 +170,10 @@ class PlatformOverviewResponse(BaseModel):
     shadow_prediction: ShadowPredictionOverviewResponse | None = Field(
         default=None,
         description="Read-only shadow-mode in-flight failure prediction summary",
+    )
+    rca: RcaOverviewResponse | None = Field(
+        default=None,
+        description="Read-only Root Cause Analysis pipeline summary",
     )
     uptime_seconds: float | None = Field(None, description="Process uptime in seconds")
     computed_at: datetime
