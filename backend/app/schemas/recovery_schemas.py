@@ -163,3 +163,100 @@ class RecoveryHealthResponse(BaseModel):
     autonomous_execution_enabled: bool = False
     auth_mode: str = "development_header_or_jwt"
     strategy_count: int
+
+
+class DryRunRequest(BaseModel):
+    """Optional context for dry-run validation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+class DryRunPlanResponse(BaseModel):
+    """Structured dry-run execution plan (zero state mutations)."""
+
+    proposal_id: uuid.UUID
+    execution_id: uuid.UUID
+    proposal_version: int
+    strategy_id: str
+    eligible: bool
+    strategy_supported: bool
+    preconditions_satisfied: bool
+    planned_operation: str
+    expected_impact: str
+    reversible: bool
+    execution_enabled: bool
+    is_dry_run: bool = True
+    validation_errors: list[str] = Field(default_factory=list)
+
+
+class ExecuteProposalRequest(BaseModel):
+    """Request to execute an approved proposal in the simulator sandbox."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str | None = Field(default=None, max_length=128)
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+class RollbackExecutionRequest(BaseModel):
+    """Request to roll back a reversible sandboxed recovery action."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class RecoveryActionExecutionResponse(BaseModel):
+    """Sandboxed recovery action execution record."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    action_id: uuid.UUID
+    execution_id: uuid.UUID
+    proposal_id: uuid.UUID | None = None
+    proposal_version: int | None = None
+    approved_content_hash: str | None = None
+    idempotency_key: str | None = None
+    attempt_number: int
+    max_attempts: int
+    strategy_type: str
+    status: str
+    preconditions: dict[str, Any]
+    outcome: dict[str, Any] | None = None
+    verification_status: str | None = None
+    verification_details: dict[str, Any] = Field(default_factory=dict)
+    rollback_status: str | None = None
+    rollback_details: dict[str, Any] = Field(default_factory=dict)
+    is_dry_run: bool = False
+    started_at: datetime
+    completed_at: datetime | None = None
+    approved_by: str | None = None
+
+
+class RecoveryActionDetailResponse(RecoveryActionExecutionResponse):
+    """Detailed recovery action with audit trail."""
+
+    audit_history: list[AuditEventResponse] = Field(default_factory=list)
+
+
+class RecoveryActionListResponse(BaseModel):
+    """Paginated list of recovery action executions."""
+
+    total: int
+    skip: int
+    limit: int
+    items: list[RecoveryActionExecutionResponse]
+
+
+class RecoveryExecutionHealthResponse(BaseModel):
+    """Recovery execution subsystem health & global kill switch state."""
+
+    execution_enabled: bool
+    dry_run_enabled: bool
+    autonomous_execution_enabled: bool = False
+    registered_adapters: list[str]
+    active_executions: int
+    worker_healthy: bool
+    auth_mode: str = "development_header_or_jwt"

@@ -23,7 +23,8 @@ class AuditLog(Base):
     __table_args__ = (
         CheckConstraint(
             "action IN ('create', 'update', 'delete', 'approve', 'reject', "
-            "'activate', 'deactivate', 'cancel', 'expire', 'supersede', 'invalid_approval')",
+            "'activate', 'deactivate', 'cancel', 'expire', 'supersede', 'invalid_approval', "
+            "'dry_run', 'queue', 'execute', 'verify', 'rollback', 'kill_switch', 'retry', 'timeout')",
             name="audit_log_action_check",
         ),
         CheckConstraint(

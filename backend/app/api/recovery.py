@@ -13,16 +13,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_database_session, get_development_reviewer
 from app.schemas.recovery_schemas import (
+    DryRunPlanResponse,
+    DryRunRequest,
+    ExecuteProposalRequest,
     ProposalApproveRequest,
     ProposalCancelRequest,
     ProposalRejectRequest,
+    RecoveryActionDetailResponse,
+    RecoveryActionExecutionResponse,
+    RecoveryActionListResponse,
+    RecoveryExecutionHealthResponse,
     RecoveryHealthResponse,
     RecoveryOverviewResponse,
     RecoveryProposalCreateRequest,
     RecoveryProposalDetailResponse,
     RecoveryProposalListResponse,
     RecoveryProposalResponse,
+    RollbackExecutionRequest,
 )
+from app.services.recovery.execution_service import RecoveryExecutionService
 from app.services.recovery.recovery_service import RecoveryProposalService
 
 router = APIRouter(prefix="/recovery", tags=["Recovery"])
@@ -211,3 +220,167 @@ async def get_recovery_health() -> RecoveryHealthResponse:
         autonomous_execution_enabled=False,
         strategy_count=RecoveryProposalService.strategy_count(),
     )
+
+
+@router.post(
+    "/proposals/{proposal_id}/dry-run",
+    response_model=DryRunPlanResponse,
+    summary="Validate and return a dry-run recovery plan without executing",
+)
+async def dry_run_recovery_proposal(
+    proposal_id: uuid.UUID,
+    payload: DryRunRequest | None = None,
+    reviewer_id: str = Depends(get_development_reviewer),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> DryRunPlanResponse:
+    """Validate proposal eligibility and preconditions with zero state mutations."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.dry_run_proposal(
+        proposal_id=proposal_id,
+        reviewer_id=reviewer_id,
+        db=db,
+        context=payload.context if payload else None,
+    )
+
+
+@router.post(
+    "/proposals/{proposal_id}/execute",
+    response_model=RecoveryActionExecutionResponse,
+    summary="Execute an approved recovery proposal in the simulator sandbox",
+)
+async def execute_recovery_proposal(
+    proposal_id: uuid.UUID,
+    payload: ExecuteProposalRequest | None = None,
+    reviewer_id: str = Depends(get_development_reviewer),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> RecoveryActionExecutionResponse:
+    """Execute an approved proposal via registered simulator adapters (kill-switch gated)."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.execute_proposal(
+        proposal_id=proposal_id,
+        reviewer_id=reviewer_id,
+        db=db,
+        idempotency_key=payload.idempotency_key if payload else None,
+        context=payload.context if payload else None,
+    )
+
+
+@router.get(
+    "/executions",
+    response_model=RecoveryActionListResponse,
+    summary="List sandboxed recovery executions",
+)
+async def list_recovery_executions(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    proposal_id: uuid.UUID | None = Query(default=None),
+    execution_id: uuid.UUID | None = Query(default=None),
+    action_status: str | None = Query(default=None),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> RecoveryActionListResponse:
+    """Return paginated recovery execution records."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.list_executions(
+        db=db,
+        skip=skip,
+        limit=limit,
+        proposal_id=proposal_id,
+        execution_id=execution_id,
+        action_status=action_status,
+    )
+
+
+@router.get(
+    "/executions/{recovery_action_id}",
+    response_model=RecoveryActionDetailResponse,
+    summary="Get recovery execution details, verification, and audit history",
+)
+async def get_recovery_execution_detail(
+    recovery_action_id: uuid.UUID,
+    db: AsyncSession | None = Depends(get_database_session),
+) -> RecoveryActionDetailResponse:
+    """Retrieve a single sandboxed recovery action and its audit trail."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    detail = await RecoveryExecutionService.get_execution_detail(recovery_action_id, db)
+    if detail is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recovery execution not found",
+        )
+    return detail
+
+
+@router.post(
+    "/executions/{recovery_action_id}/cancel",
+    response_model=RecoveryActionExecutionResponse,
+    summary="Cancel a queued or running recovery execution",
+)
+async def cancel_recovery_execution(
+    recovery_action_id: uuid.UUID,
+    reviewer_id: str = Depends(get_development_reviewer),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> RecoveryActionExecutionResponse:
+    """Cancel an active recovery execution safely."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.cancel_execution(
+        action_id=recovery_action_id,
+        reviewer_id=reviewer_id,
+        db=db,
+    )
+
+
+@router.post(
+    "/executions/{recovery_action_id}/rollback",
+    response_model=RecoveryActionExecutionResponse,
+    summary="Roll back a reversible sandboxed recovery action",
+)
+async def rollback_recovery_execution(
+    recovery_action_id: uuid.UUID,
+    payload: RollbackExecutionRequest | None = None,
+    reviewer_id: str = Depends(get_development_reviewer),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> RecoveryActionExecutionResponse:
+    """Restore original simulator state for reversible actions and verify restoration."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.rollback_execution(
+        action_id=recovery_action_id,
+        reviewer_id=reviewer_id,
+        reason=payload.reason if payload else None,
+        db=db,
+    )
+
+
+@router.get(
+    "/execution/health",
+    response_model=RecoveryExecutionHealthResponse,
+    summary="Recovery execution subsystem health and kill-switch status",
+)
+async def get_recovery_execution_health(
+    db: AsyncSession | None = Depends(get_database_session),
+) -> RecoveryExecutionHealthResponse:
+    """Return kill switch state, registered adapters, and active execution count."""
+    return await RecoveryExecutionService.get_execution_health(db)

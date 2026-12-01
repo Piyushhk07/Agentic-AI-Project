@@ -175,6 +175,28 @@ class Settings(BaseSettings):
         description="Minimum calibrated shadow probability required to trigger predictive RCA",
     )
 
+    # Controlled Sandboxed Recovery Execution (Task 1.6.2 — Disabled by default)
+    recovery_execution_enabled: bool = Field(
+        default=False,
+        description="Global kill switch for sandboxed simulator recovery execution (default False)",
+    )
+    recovery_dry_run_enabled: bool = Field(
+        default=True,
+        description="Allow dry-run recovery plan validation even when execution is disabled",
+    )
+    autonomous_execution_enabled: bool = Field(
+        default=False,
+        description="Must remain False; autonomous recovery execution is strictly disabled",
+    )
+    recovery_execution_timeout_seconds: float = Field(
+        default=5.0,
+        description="Maximum wall-clock seconds for a single sandboxed recovery adapter call",
+    )
+    recovery_execution_max_retries: int = Field(
+        default=2,
+        description="Maximum bounded retry attempts for transient simulator recovery failures",
+    )
+
     # Tool Execution Allowlist (AGENTS.md Section 8.3)
     allowed_tools: frozenset[str] = frozenset({
         "query_telemetry",
