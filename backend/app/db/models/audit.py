@@ -24,7 +24,8 @@ class AuditLog(Base):
         CheckConstraint(
             "action IN ('create', 'update', 'delete', 'approve', 'reject', "
             "'activate', 'deactivate', 'cancel', 'expire', 'supersede', 'invalid_approval', "
-            "'dry_run', 'queue', 'execute', 'verify', 'rollback', 'kill_switch', 'retry', 'timeout')",
+            "'dry_run', 'queue', 'execute', 'verify', 'rollback', 'kill_switch', 'retry', "
+            "'timeout', 'reconcile')",
             name="audit_log_action_check",
         ),
         CheckConstraint(

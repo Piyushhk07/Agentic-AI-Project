@@ -218,6 +218,7 @@ class RecoveryActionExecutionResponse(BaseModel):
     proposal_id: uuid.UUID | None = None
     proposal_version: int | None = None
     approved_content_hash: str | None = None
+    approval_id: uuid.UUID | None = None
     idempotency_key: str | None = None
     attempt_number: int
     max_attempts: int
@@ -229,10 +230,37 @@ class RecoveryActionExecutionResponse(BaseModel):
     verification_details: dict[str, Any] = Field(default_factory=dict)
     rollback_status: str | None = None
     rollback_details: dict[str, Any] = Field(default_factory=dict)
+    pre_state_version: int | None = None
+    post_state_version: int | None = None
+    cancel_requested: bool = False
+    reconciliation_status: str | None = None
+    reconciliation_details: dict[str, Any] = Field(default_factory=dict)
     is_dry_run: bool = False
     started_at: datetime
     completed_at: datetime | None = None
     approved_by: str | None = None
+
+
+class RollbackApprovalResponse(BaseModel):
+    """Immutable rollback approval record."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    approval_id: uuid.UUID
+    proposal_id: uuid.UUID
+    target_action_id: uuid.UUID
+    reviewer_id: str
+    decision_reason: str | None = None
+    is_valid: bool
+    approved_at: datetime
+
+
+class ReconciliationResponse(BaseModel):
+    """Result of reconciling an interrupted or inconsistent recovery action."""
+
+    action_id: uuid.UUID
+    reconciliation_status: str
+    details: dict[str, Any]
 
 
 class RecoveryActionDetailResponse(RecoveryActionExecutionResponse):
@@ -256,7 +284,13 @@ class RecoveryExecutionHealthResponse(BaseModel):
     execution_enabled: bool
     dry_run_enabled: bool
     autonomous_execution_enabled: bool = False
+    persistent_state_healthy: bool = True
     registered_adapters: list[str]
     active_executions: int
+    queued_executions: int = 0
+    interrupted_executions: int = 0
+    timed_out_executions: int = 0
+    reconciliation_backlog: int = 0
+    total_retries: int = 0
     worker_healthy: bool
     auth_mode: str = "development_header_or_jwt"

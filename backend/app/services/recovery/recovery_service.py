@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models.audit import AuditLog
 from app.db.models.rca import RcaReport
 from app.db.models.recovery import RecoveryAction
+from app.db.models.recovery_approval import RecoveryApproval
 from app.db.models.recovery_proposal import RecoveryProposal
 from app.schemas.recovery_schemas import (
     AuditEventResponse,
@@ -341,6 +342,19 @@ class RecoveryProposalService:
         proposal.decision_reason = sanitize_text(decision_reason, max_len=1000) if decision_reason else None
         proposal.decided_at = datetime.now(UTC)
 
+        approval = RecoveryApproval(
+            approval_id=uuid.uuid4(),
+            proposal_id=proposal.proposal_id,
+            proposal_version=proposal.proposal_version,
+            approved_content_hash=proposal.content_hash,
+            approval_type="execution",
+            reviewer_id=reviewer_id,
+            decision_reason=proposal.decision_reason,
+            is_valid=True,
+        )
+        db.add(approval)
+        await db.flush()
+
         await cls._write_audit(
             db=db,
             proposal_id=proposal.proposal_id,
@@ -349,7 +363,11 @@ class RecoveryProposalService:
             prev_state="pending_approval",
             new_state="approved",
             reason=proposal.decision_reason or "Approved by reviewer (planning record only)",
-            metadata={"proposal_version": proposal.proposal_version, "risk_level": proposal.risk_level},
+            metadata={
+                "proposal_version": proposal.proposal_version,
+                "risk_level": proposal.risk_level,
+                "approval_id": str(approval.approval_id),
+            },
         )
         await db.commit()
         await db.refresh(proposal)

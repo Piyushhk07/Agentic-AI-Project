@@ -59,7 +59,6 @@ async def _create_approved_proposal(
 async def test_kill_switch_default_disabled_and_dry_run_no_mutation(
     db_session: AsyncSession,
 ) -> None:
-    RecoveryExecutionService.reset_sandbox()
     assert settings.recovery_execution_enabled is False
     assert settings.autonomous_execution_enabled is False
 
@@ -79,7 +78,8 @@ async def test_kill_switch_default_disabled_and_dry_run_no_mutation(
         assert d_data["is_dry_run"] is True
         assert d_data["eligible"] is True
         assert d_data["execution_enabled"] is False
-        assert RecoveryExecutionService.get_sandbox().retry_outcomes == {}
+        snap = await RecoveryExecutionService.get_sandbox_snapshot(uuid.UUID(exec_id), db_session)
+        assert snap.retry_outcomes == {}
 
         # Execute rejected (403) while global kill switch is disabled
         ex = await client.post(
@@ -156,7 +156,6 @@ async def test_controlled_execution_idempotency_verification_rollback_and_timeou
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    RecoveryExecutionService.reset_sandbox()
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
     headers = {"X-Reviewer-Id": "alice.sre"}
     transport = ASGITransport(app=app)
@@ -205,6 +204,14 @@ async def test_controlled_execution_idempotency_verification_rollback_and_timeou
         acd = ex_cd.json()
         assert acd["status"] == "succeeded"
         assert acd["verification_status"] == "verified_success"
+
+        # Approve rollback explicitly, then execute rollback -> repeated rollback rejected
+        rb_app = await client.post(
+            f"/api/v1/recovery/executions/{acd['action_id']}/approve-rollback",
+            json={"reason": "Reviewer approved cooldown rollback"},
+            headers=headers,
+        )
+        assert rb_app.status_code == 200
 
         rb_ok = await client.post(
             f"/api/v1/recovery/executions/{acd['action_id']}/rollback",

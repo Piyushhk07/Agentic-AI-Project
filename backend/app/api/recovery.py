@@ -19,6 +19,7 @@ from app.schemas.recovery_schemas import (
     ProposalApproveRequest,
     ProposalCancelRequest,
     ProposalRejectRequest,
+    ReconciliationResponse,
     RecoveryActionDetailResponse,
     RecoveryActionExecutionResponse,
     RecoveryActionListResponse,
@@ -29,6 +30,7 @@ from app.schemas.recovery_schemas import (
     RecoveryProposalDetailResponse,
     RecoveryProposalListResponse,
     RecoveryProposalResponse,
+    RollbackApprovalResponse,
     RollbackExecutionRequest,
 )
 from app.services.recovery.execution_service import RecoveryExecutionService
@@ -350,9 +352,34 @@ async def cancel_recovery_execution(
 
 
 @router.post(
+    "/executions/{recovery_action_id}/approve-rollback",
+    response_model=RollbackApprovalResponse,
+    summary="Explicitly approve rollback for a succeeded reversible recovery action",
+)
+async def approve_recovery_rollback(
+    recovery_action_id: uuid.UUID,
+    payload: RollbackExecutionRequest | None = None,
+    reviewer_id: str = Depends(get_development_reviewer),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> RollbackApprovalResponse:
+    """Create a distinct immutable rollback approval record."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.approve_rollback(
+        action_id=recovery_action_id,
+        reviewer_id=reviewer_id,
+        decision_reason=payload.reason if payload else None,
+        db=db,
+    )
+
+
+@router.post(
     "/executions/{recovery_action_id}/rollback",
     response_model=RecoveryActionExecutionResponse,
-    summary="Roll back a reversible sandboxed recovery action",
+    summary="Roll back a reversible sandboxed recovery action (requires rollback approval)",
 )
 async def rollback_recovery_execution(
     recovery_action_id: uuid.UUID,
@@ -370,6 +397,29 @@ async def rollback_recovery_execution(
         action_id=recovery_action_id,
         reviewer_id=reviewer_id,
         reason=payload.reason if payload else None,
+        db=db,
+    )
+
+
+@router.post(
+    "/executions/{recovery_action_id}/reconcile",
+    response_model=ReconciliationResponse,
+    summary="Reconcile an interrupted or inconsistent recovery action",
+)
+async def reconcile_recovery_execution(
+    recovery_action_id: uuid.UUID,
+    reviewer_id: str = Depends(get_development_reviewer),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> ReconciliationResponse:
+    """Reconcile recovery action against persistent SimulatorState."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.reconcile_action(
+        action_id=recovery_action_id,
+        actor=reviewer_id,
         db=db,
     )
 

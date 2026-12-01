@@ -98,6 +98,20 @@ class RecoveryAction(Base):
     rollback_details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     prior_state: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     is_dry_run: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "recovery_approvals.approval_id",
+            ondelete="SET NULL",
+            name="fk_recovery_actions_approval_id",
+        ),
+        nullable=True,
+    )
+    pre_state_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    post_state_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    reconciliation_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reconciliation_details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
