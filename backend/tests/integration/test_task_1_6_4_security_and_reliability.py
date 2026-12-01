@@ -60,7 +60,10 @@ async def test_approval_authorization_and_tamper_boundaries(
 ) -> None:
     """Validate missing/invalid reviewer, expired/rejected/cancelled/stale/tampered proposals."""
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "sre.audit"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("sre.audit@agentic.local", "ADMIN")
+    rev_headers = await create_authenticated_headers("sre.audit.rev@agentic.local", "REVIEWER")
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -86,7 +89,7 @@ async def test_approval_authorization_and_tamper_boundaries(
         r_stale = await client.post(
             f"/api/v1/recovery/proposals/{pid}/approve",
             json={"proposal_version": 99, "decision_reason": "Stale version"},
-            headers=headers,
+            headers=rev_headers,
         )
         assert r_stale.status_code == 409
 
@@ -95,7 +98,7 @@ async def test_approval_authorization_and_tamper_boundaries(
             res = await client.post(
                 f"/api/v1/recovery/proposals/{pid}/approve",
                 json={"proposal_version": 1, "decision_reason": "Concurrent approve"},
-                headers=headers,
+                headers=rev_headers,
             )
             return res.status_code
 
@@ -178,7 +181,7 @@ async def test_approval_authorization_and_tamper_boundaries(
         await client.post(
             f"/api/v1/recovery/proposals/{pid6}/approve",
             json={"proposal_version": 1, "decision_reason": "Valid approve"},
-            headers=headers,
+            headers=rev_headers,
         )
         # Re-point proposal's execution_id without matching approval/RCA
         await db_session.execute(
@@ -195,7 +198,7 @@ async def test_approval_authorization_and_tamper_boundaries(
         assert r_mismatch.status_code in (403, 409)
 
         # 10. Mutation list endpoint never exposes prior_state or resulting_state
-        mut_res = await client.get("/api/v1/recovery/mutations")
+        mut_res = await client.get("/api/v1/recovery/mutations", headers=headers)
         assert mut_res.status_code == 200
         for item in mut_res.json()["items"]:
             assert "prior_state" not in item

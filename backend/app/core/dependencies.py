@@ -1,16 +1,18 @@
-"""FastAPI dependency injection factories.
-
-Complies with AGENTS.md Architecture Rule #1 & Rule #2.
-"""
+"""FastAPI dependency injection factories with JWT + RBAC enforcement."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import uuid
+from collections.abc import AsyncGenerator, Callable, Coroutine
+from typing import Any
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.rbac import has_permission
 from app.core.security import decode_access_token
+from app.db.models.audit import AuditLog
+from app.db.models.user import User
 from app.db.session import get_db
 from app.services.agents.agent_service import AgentService
 from app.services.observability.health_service import HealthService
@@ -27,6 +29,8 @@ __all__ = [
     "get_telemetry_ingestion_service",
     "get_metrics_service",
     "get_health_service",
+    "get_current_user",
+    "require_permission",
 ]
 
 
@@ -67,36 +71,86 @@ def get_health_service() -> HealthService:
     return HealthService()
 
 
-def get_development_reviewer(
+async def get_current_user(
     authorization: str | None = Header(default=None),
-    x_reviewer_id: str | None = Header(default=None),
-) -> str:
-    """Development-only reviewer identity dependency.
+    db: AsyncSession | None = Depends(get_database_session),
+) -> User:
+    """Authenticate caller strictly via Bearer JWT access token and active User row.
 
-    Accepts either a valid JWT Bearer token (sub/reviewer_id claim) or an
-    explicit non-empty X-Reviewer-Id header (rejecting 'anonymous').
-    Production user-table authentication is not yet implemented.
+    Caller-supplied X-Reviewer-Id headers are never trusted for identity.
     """
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-        payload = decode_access_token(token)
-        if payload and (payload.get("sub") or payload.get("reviewer_id")):
-            return str(payload.get("sub") or payload.get("reviewer_id"))
+    if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid bearer token",
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if x_reviewer_id:
-        cleaned = x_reviewer_id.strip()
-        if cleaned and cleaned.lower() not in ("anonymous", "guest", "unknown"):
-            return cleaned
+    token = authorization.split(" ", 1)[1].strip()
+    payload = decode_access_token(token)
+    if payload is None:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unauthorized reviewer identity",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired access token",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Reviewer identity required (Bearer JWT or X-Reviewer-Id header)",
-    )
+    try:
+        user_id = uuid.UUID(str(payload["sub"]))
+    except (KeyError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token subject",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
+
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+
+    user = await db.get(User, user_id)
+    if user is None or user.account_status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account is disabled or unavailable",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+def require_permission(
+    permission: str,
+) -> Callable[..., Coroutine[Any, Any, User]]:
+    """Dependency factory enforcing RBAC permission and auditing denials."""
+
+    async def _checker(
+        request: Request,
+        current_user: User = Depends(get_current_user),
+        db: AsyncSession | None = Depends(get_database_session),
+    ) -> User:
+        if not has_permission(current_user.role, permission):
+            if db is not None:
+                db.add(
+                    AuditLog(
+                        entity_type="authorization",
+                        entity_id=current_user.user_id,
+                        action="authorization_denied",
+                        actor=f"{current_user.email} ({current_user.user_id})",
+                        details={
+                            "role": current_user.role,
+                            "required_permission": permission,
+                            "path": str(request.url.path),
+                            "method": request.method,
+                        },
+                    )
+                )
+                await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Permission '{permission}' required",
+            )
+        return current_user
+
+    return _checker

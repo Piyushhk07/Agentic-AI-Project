@@ -15,10 +15,12 @@ from app.db.models.recovery import RecoveryAction
 from app.db.models.recovery_approval import RecoveryApproval
 from app.db.models.recovery_attempt import RecoveryExecutionAttempt
 from app.db.models.recovery_proposal import RecoveryProposal
+from app.db.models.refresh_session import RefreshSession
 from app.db.models.shadow_prediction import ShadowPrediction
 from app.db.models.simulator_mutation import SimulatorMutation
 from app.db.models.simulator_state import SimulatorState
 from app.db.models.telemetry import TelemetryEvent
+from app.db.models.user import User
 
 __all__ = [
     "Agent",
@@ -32,9 +34,11 @@ __all__ = [
     "RecoveryApproval",
     "RecoveryExecutionAttempt",
     "RecoveryProposal",
+    "RefreshSession",
     "ShadowPrediction",
     "SimulatorMutation",
     "SimulatorState",
     "TelemetryEvent",
     "ToolCall",
+    "User",
 ]

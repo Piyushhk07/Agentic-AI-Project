@@ -43,7 +43,10 @@ async def test_complete_end_to_end_lifecycle_with_redis_and_postgres(
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
     monkeypatch.setattr(settings, "shadow_prediction_enabled", True)
     monkeypatch.setattr(settings, "rca_enabled", True)
-    headers = {"X-Reviewer-Id": "alice.sre"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("alice.sre@agentic.local", "ADMIN")
+    rev_headers = await create_authenticated_headers("bob.rev@agentic.local", "REVIEWER")
 
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True, encoding="utf-8")
     uid = uuid.uuid4().hex[:8]
@@ -151,7 +154,7 @@ async def test_complete_end_to_end_lifecycle_with_redis_and_postgres(
                     "proposal_version": prop["proposal_version"],
                     "decision_reason": "E2E approved",
                 },
-                headers=headers,
+                headers=rev_headers,
             )
             assert app_res.status_code == 200, app_res.text
 
@@ -210,7 +213,7 @@ async def test_complete_end_to_end_lifecycle_with_redis_and_postgres(
             assert rb_res.json()["rollback_status"] == "rolled_back"
 
             # 17. Audit history & invariant checker
-            detail_res = await client.get(f"/api/v1/recovery/executions/{aid}")
+            detail_res = await client.get(f"/api/v1/recovery/executions/{aid}", headers=headers)
             assert detail_res.status_code == 200
             actions_seen = {ev["action"] for ev in detail_res.json()["audit_history"]}
             assert {"execute", "verify", "approve", "rollback"}.issubset(actions_seen)
@@ -250,7 +253,10 @@ async def test_redis_redelivery_before_ack_and_crash_f_verification(
 ) -> None:
     """Crash E (after action completion, before Redis XACK) and Crash F (during verification)."""
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "sre.redis"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("sre.redis@agentic.local", "ADMIN")
+    rev_headers = await create_authenticated_headers("sre.redis.rev@agentic.local", "REVIEWER")
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True, encoding="utf-8")
     uid = uuid.uuid4().hex[:8]
     rec_stream = f"test:rec:exec:{uid}"
@@ -284,7 +290,7 @@ async def test_redis_redelivery_before_ack_and_crash_f_verification(
             await client.post(
                 f"/api/v1/recovery/proposals/{pid}/approve",
                 json={"proposal_version": 1, "decision_reason": "Redis redelivery test"},
-                headers=headers,
+                headers=rev_headers,
             )
 
         await redis_client.xgroup_create(rec_stream, rec_group, id="0", mkstream=True)
@@ -351,7 +357,10 @@ async def test_real_subprocess_worker_termination_and_restart(
 ) -> None:
     """Real subprocess termination (proc.kill) across DB + Redis crash boundaries."""
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "sre.subproc"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("sre.subproc@agentic.local", "ADMIN")
+    rev_headers = await create_authenticated_headers("sre.subproc.rev@agentic.local", "REVIEWER")
     transport = ASGITransport(app=app)
 
     async def _prep(seed: int) -> tuple[uuid.UUID, uuid.UUID]:
@@ -381,7 +390,7 @@ async def test_real_subprocess_worker_termination_and_restart(
             await client.post(
                 f"/api/v1/recovery/proposals/{pid}/approve",
                 json={"proposal_version": 1, "decision_reason": "Subprocess crash test"},
-                headers=headers,
+                headers=rev_headers,
             )
         return sim.execution_id, pid
 

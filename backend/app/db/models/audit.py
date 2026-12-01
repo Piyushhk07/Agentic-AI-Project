@@ -25,12 +25,14 @@ class AuditLog(Base):
             "action IN ('create', 'update', 'delete', 'approve', 'reject', "
             "'activate', 'deactivate', 'cancel', 'expire', 'supersede', 'invalid_approval', "
             "'dry_run', 'queue', 'execute', 'verify', 'rollback', 'kill_switch', 'retry', "
-            "'timeout', 'reconcile')",
+            "'timeout', 'reconcile', 'login_success', 'login_failure', 'logout', "
+            "'refresh_rotated', 'refresh_reuse_detected', 'user_created', 'role_changed', "
+            "'account_status_changed', 'authorization_denied')",
             name="audit_log_action_check",
         ),
         CheckConstraint(
             "entity_type IN ('agent', 'execution', 'recovery_action', 'recovery_proposal', "
-            "'model_version', 'rca_report')",
+            "'model_version', 'rca_report', 'auth_user', 'authorization')",
             name="audit_log_entity_check",
         ),
         Index("idx_audit_log_entity", "entity_type", "entity_id", "created_at"),
@@ -51,4 +53,3 @@ class AuditLog(Base):
         nullable=False,
         server_default=func.now(),
     )
-

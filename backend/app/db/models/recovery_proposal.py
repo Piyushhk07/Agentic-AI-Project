@@ -84,9 +84,7 @@ class RecoveryProposal(Base):
     strategy_id: Mapped[str] = mapped_column(String(100), nullable=False)
     failure_category: Mapped[str] = mapped_column(String(100), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
-    supporting_evidence_ids: Mapped[list[str]] = mapped_column(
-        JSONB, nullable=False, default=list
-    )
+    supporting_evidence_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     preconditions: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     expected_benefit: Mapped[str] = mapped_column(Text, nullable=False)
     potential_risks: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
@@ -98,13 +96,14 @@ class RecoveryProposal(Base):
         String(32), nullable=False, default="pending_approval"
     )
     reviewer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="SET NULL", name="fk_recovery_proposals_created_by"),
+        nullable=True,
+    )
     decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    decided_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     superseded_by_proposal_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey(
@@ -125,4 +124,3 @@ class RecoveryProposal(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
-

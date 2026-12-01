@@ -26,7 +26,10 @@ async def _create_approved_proposal(
     seed: int = 601,
     headers: dict[str, str] | None = None,
 ) -> tuple[str, str]:
-    hdrs = headers or {"X-Reviewer-Id": "alice.sre"}
+    from tests.conftest import create_authenticated_headers
+
+    op_hdrs = headers or await create_authenticated_headers("exec.op@agentic.local", "OPERATOR")
+    rev_hdrs = await create_authenticated_headers("exec.rev@agentic.local", "REVIEWER")
     sim = await AgentService.run_simulation(
         SimulateExecutionRequest(
             scenario=scenario,
@@ -42,14 +45,14 @@ async def _create_approved_proposal(
     cr = await client.post(
         "/api/v1/recovery/proposals",
         json={"rca_report_id": str(rca.report_id)},
-        headers=hdrs,
+        headers=op_hdrs,
     )
     assert cr.status_code == 201
     prop_id = cr.json()["proposal_id"]
     ap = await client.post(
         f"/api/v1/recovery/proposals/{prop_id}/approve",
         json={"proposal_version": 1, "decision_reason": "Approved for sandbox"},
-        headers=hdrs,
+        headers=rev_hdrs,
     )
     assert ap.status_code == 200
     return prop_id, str(sim.execution_id)
@@ -62,7 +65,9 @@ async def test_kill_switch_default_disabled_and_dry_run_no_mutation(
     assert settings.recovery_execution_enabled is False
     assert settings.autonomous_execution_enabled is False
 
-    headers = {"X-Reviewer-Id": "alice.sre"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("exec.op@agentic.local", "OPERATOR")
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         prop_id, exec_id = await _create_approved_proposal(client, db_session, seed=601)
@@ -103,7 +108,10 @@ async def test_approval_binding_blocks_unapproved_tampered_expired_and_critical(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "alice.sre"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("exec.op@agentic.local", "OPERATOR")
+    rev_headers = await create_authenticated_headers("exec.rev@agentic.local", "REVIEWER")
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -129,7 +137,7 @@ async def test_approval_binding_blocks_unapproved_tampered_expired_and_critical(
         await client.post(
             f"/api/v1/recovery/proposals/{prop_id}/approve",
             json={"proposal_version": 1},
-            headers=headers,
+            headers=rev_headers,
         )
         await db_session.execute(
             update(RecoveryProposal)
@@ -157,7 +165,9 @@ async def test_controlled_execution_idempotency_verification_rollback_and_timeou
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "alice.sre"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("exec.admin@agentic.local", "ADMIN")
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -231,14 +241,14 @@ async def test_controlled_execution_idempotency_verification_rollback_and_timeou
         assert rb_dup.status_code == 409
 
         # 3. Detail & list endpoints include audit trail
-        det = await client.get(f"/api/v1/recovery/executions/{acd['action_id']}")
+        det = await client.get(f"/api/v1/recovery/executions/{acd['action_id']}", headers=headers)
         assert det.status_code == 200
         actions = [e["action"] for e in det.json()["audit_history"]]
         assert "execute" in actions
         assert "verify" in actions
         assert "rollback" in actions
 
-        lst = await client.get("/api/v1/recovery/executions")
+        lst = await client.get("/api/v1/recovery/executions", headers=headers)
         assert lst.status_code == 200
         assert lst.json()["total"] >= 2
 

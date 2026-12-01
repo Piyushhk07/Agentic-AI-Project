@@ -107,6 +107,7 @@ class RecoveryProposalService:
         preferred_strategy_id: str | None = None,
         ttl_minutes: int = 1440,
         fallback_registry: FallbackRegistry | None = None,
+        created_by_user_id: uuid.UUID | None = None,
     ) -> RecoveryProposalResponse:
         """Create a recovery proposal from an eligible RCA report (or return active one)."""
         rca = await db.get(RcaReport, rca_report_id)
@@ -192,6 +193,7 @@ class RecoveryProposalService:
             approval_requirement=risk.approval_requirement,
             risk_breakdown=risk.risk_breakdown,
             proposal_status=initial_status,
+            created_by_user_id=created_by_user_id,
             expires_at=now + timedelta(minutes=ttl_minutes),
         )
         db.add(proposal)
@@ -332,11 +334,31 @@ class RecoveryProposalService:
         reviewer_id: str,
         decision_reason: str | None,
         db: AsyncSession,
+        approver_user_id: uuid.UUID | None = None,
     ) -> RecoveryProposalResponse:
         """Approve a pending recovery proposal (approval record only; no execution)."""
         proposal = await cls._lock_and_validate_transition(
             db, proposal_id, proposal_version, reviewer_id, "approve"
         )
+        if (
+            proposal.created_by_user_id is not None
+            and approver_user_id is not None
+            and proposal.created_by_user_id == approver_user_id
+        ):
+            await cls._write_audit(
+                db=db,
+                proposal_id=proposal.proposal_id,
+                action="invalid_approval",
+                actor=reviewer_id,
+                prev_state=proposal.proposal_status,
+                new_state=proposal.proposal_status,
+                reason="Separation of duties violation: creator cannot self-approve",
+            )
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Separation of duties: proposal creator cannot approve their own proposal",
+            )
         proposal.proposal_status = "approved"
         proposal.reviewer_id = reviewer_id
         proposal.decision_reason = sanitize_text(decision_reason, max_len=1000) if decision_reason else None

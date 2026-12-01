@@ -1,6 +1,7 @@
-import { apiFetch } from './client';
+import { apiFetch, setAccessToken } from './client';
 import type {
   AuditLogListResponse,
+  AuthUser,
   DryRunPlanResponse,
   ExecutionCountsResponse,
   ExecutionDetailResponse,
@@ -26,6 +27,9 @@ import type {
   SimulateExecutionResponse,
   SimulatorMutationListResponse,
   TelemetryEventResponse,
+  TokenResponse,
+  UserListResponse,
+  UserRole,
 } from '../types/api';
 
 function qs(params: Record<string, string | number | boolean | undefined>): string {
@@ -39,6 +43,59 @@ function qs(params: Record<string, string | number | boolean | undefined>): stri
 }
 
 export const dashboardApi = {
+  login: async (email: string, password: string): Promise<TokenResponse> => {
+    const res = await apiFetch<TokenResponse>('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+      skipAuthRefresh: true,
+    });
+    setAccessToken(res.access_token);
+    return res;
+  },
+
+  refreshSession: async (): Promise<TokenResponse> => {
+    const res = await apiFetch<TokenResponse>('/auth/refresh', {
+      method: 'POST',
+      skipAuthRefresh: true,
+    });
+    setAccessToken(res.access_token);
+    return res;
+  },
+
+  logout: async (): Promise<void> => {
+    try {
+      await apiFetch<void>('/auth/logout', { method: 'POST', skipAuthRefresh: true });
+    } finally {
+      setAccessToken(null);
+    }
+  },
+
+  getMe: (signal?: AbortSignal) => apiFetch<AuthUser>('/auth/me', { signal }),
+
+  listUsers: (
+    params: { skip?: number; limit?: number; search?: string } = {},
+    signal?: AbortSignal,
+  ) => apiFetch<UserListResponse>(`/users${qs(params)}`, { signal }),
+
+  createUser: (payload: {
+    email: string;
+    password: string;
+    display_name: string;
+    role: UserRole;
+  }) => apiFetch<AuthUser>('/users', { method: 'POST', body: payload }),
+
+  updateUserRole: (userId: string, role: UserRole, reason?: string) =>
+    apiFetch<AuthUser>(`/users/${userId}/role`, {
+      method: 'PATCH',
+      body: { role, reason },
+    }),
+
+  updateUserStatus: (userId: string, account_status: 'active' | 'disabled' | 'locked', reason?: string) =>
+    apiFetch<AuthUser>(`/users/${userId}/status`, {
+      method: 'PATCH',
+      body: { account_status, reason },
+    }),
+
   getPlatformOverview: (signal?: AbortSignal) =>
     apiFetch<PlatformOverviewResponse>('/observability/overview', { signal }),
 
@@ -62,15 +119,10 @@ export const dashboardApi = {
   getExecutionTelemetry: (executionId: string, signal?: AbortSignal) =>
     apiFetch<TelemetryEventResponse[]>(`/executions/${executionId}/telemetry`, { signal }),
 
-  simulateExecution: (
-    scenario: string,
-    seed?: number,
-    reviewerId?: string,
-  ) =>
+  simulateExecution: (scenario: string, seed?: number) =>
     apiFetch<SimulateExecutionResponse>('/executions/simulate', {
       method: 'POST',
       body: { scenario, seed, persist_to_db: true, publish_to_stream: true },
-      reviewerId,
     }),
 
   getShadowOverview: (signal?: AbortSignal) =>
@@ -102,10 +154,9 @@ export const dashboardApi = {
   getRcaReport: (rcaId: string, signal?: AbortSignal) =>
     apiFetch<RcaReportResponse>(`/rca/${rcaId}`, { signal }),
 
-  enqueueRcaForExecution: (executionId: string, reviewerId?: string) =>
+  enqueueRcaForExecution: (executionId: string) =>
     apiFetch<{ execution_id: string; status: string }>(`/rca/executions/${executionId}`, {
       method: 'POST',
-      reviewerId,
     }),
 
   listProposals: (
@@ -119,11 +170,10 @@ export const dashboardApi = {
     signal?: AbortSignal,
   ) => apiFetch<RecoveryProposalListResponse>(`/recovery/proposals${qs(params)}`, { signal }),
 
-  createProposal: (rcaReportId: string, reviewerId: string) =>
+  createProposal: (rcaReportId: string) =>
     apiFetch<RecoveryProposalResponse>('/recovery/proposals', {
       method: 'POST',
       body: { rca_report_id: rcaReportId },
-      reviewerId,
     }),
 
   getProposalDetail: (proposalId: string, signal?: AbortSignal) =>
@@ -133,44 +183,38 @@ export const dashboardApi = {
     proposalId: string,
     proposalVersion: number,
     decisionReason: string,
-    reviewerId: string,
   ) =>
     apiFetch<RecoveryProposalResponse>(`/recovery/proposals/${proposalId}/approve`, {
       method: 'POST',
       body: { proposal_version: proposalVersion, decision_reason: decisionReason },
-      reviewerId,
     }),
 
   rejectProposal: (
     proposalId: string,
     proposalVersion: number,
     decisionReason: string,
-    reviewerId: string,
   ) =>
     apiFetch<RecoveryProposalResponse>(`/recovery/proposals/${proposalId}/reject`, {
       method: 'POST',
       body: { proposal_version: proposalVersion, decision_reason: decisionReason },
-      reviewerId,
     }),
 
-  cancelProposal: (proposalId: string, reviewerId: string) =>
+  cancelProposal: (proposalId: string, proposalVersion: number) =>
     apiFetch<RecoveryProposalResponse>(`/recovery/proposals/${proposalId}/cancel`, {
       method: 'POST',
-      reviewerId,
+      body: { proposal_version: proposalVersion },
     }),
 
-  dryRunProposal: (proposalId: string, reviewerId: string) =>
+  dryRunProposal: (proposalId: string) =>
     apiFetch<DryRunPlanResponse>(`/recovery/proposals/${proposalId}/dry-run`, {
       method: 'POST',
       body: {},
-      reviewerId,
     }),
 
-  executeProposal: (proposalId: string, idempotencyKey: string, reviewerId: string) =>
+  executeProposal: (proposalId: string, idempotencyKey: string) =>
     apiFetch<RecoveryActionExecutionResponse>(`/recovery/proposals/${proposalId}/execute`, {
       method: 'POST',
       body: { idempotency_key: idempotencyKey },
-      reviewerId,
     }),
 
   listRecoveryExecutions: (
@@ -181,24 +225,21 @@ export const dashboardApi = {
   getRecoveryExecutionDetail: (actionId: string, signal?: AbortSignal) =>
     apiFetch<RecoveryActionDetailResponse>(`/recovery/executions/${actionId}`, { signal }),
 
-  approveRollback: (actionId: string, reason: string, reviewerId: string) =>
+  approveRollback: (actionId: string, reason: string) =>
     apiFetch<RollbackApprovalResponse>(`/recovery/executions/${actionId}/approve-rollback`, {
       method: 'POST',
       body: { reason },
-      reviewerId,
     }),
 
-  rollbackExecution: (actionId: string, reason: string, reviewerId: string) =>
+  rollbackExecution: (actionId: string, reason: string) =>
     apiFetch<RecoveryActionExecutionResponse>(`/recovery/executions/${actionId}/rollback`, {
       method: 'POST',
       body: { reason },
-      reviewerId,
     }),
 
-  reconcileExecution: (actionId: string, reviewerId: string) =>
+  reconcileExecution: (actionId: string) =>
     apiFetch<ReconciliationResponse>(`/recovery/executions/${actionId}/reconcile`, {
       method: 'POST',
-      reviewerId,
     }),
 
   getRecoveryExecutionHealth: (signal?: AbortSignal) =>
@@ -214,4 +255,3 @@ export const dashboardApi = {
     signal?: AbortSignal,
   ) => apiFetch<AuditLogListResponse>(`/recovery/audit-logs${qs(params)}`, { signal }),
 };
-

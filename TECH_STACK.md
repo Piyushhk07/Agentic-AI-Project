@@ -395,3 +395,8 @@ Frontend dependencies are pinned in `package-lock.json` (committed to git).
 | Major versions | Planned sprint; requires TECH_STACK.md update |
 | LangGraph | Follow 0.x releases closely; breaking changes expected |
 | Ollama | Update when new required model format is released |
+
+### Security Dependencies (`Task 1.7.0`)
+| Package | Version | Category | Justification | Alternatives Considered | Why Rejected |
+|---|---|---|---|---|---|
+| `argon2-cffi` | `23.1.0` | Security / Auth | Memory-hard Argon2id password hashing with per-user salts | `bcrypt` via `passlib` | `passlib` is unmaintained and lacks modern Argon2id defaults |

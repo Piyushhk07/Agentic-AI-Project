@@ -109,11 +109,16 @@ export interface ShadowPredictionResponse {
   checkpoint_policy: string;
   model_version: string;
   feature_schema_version: string;
-  risk_probability: number;
+  raw_probability?: number | null;
+  calibrated_probability?: number | null;
+  risk_probability?: number;
   threshold: number;
-  is_alert: boolean;
-  predicted_at: string;
-  execution_status: string | null;
+  alert_decision?: boolean;
+  is_alert?: boolean;
+  prediction_status?: string;
+  checkpoint_timestamp?: string;
+  predicted_at?: string;
+  execution_status?: string | null;
 }
 
 export interface ShadowPredictionListResponse {
@@ -358,4 +363,32 @@ export interface SimulatorMutationListResponse {
   skip: number;
   limit: number;
   items: SimulatorMutationSummaryResponse[];
+}
+
+export type UserRole = 'ADMIN' | 'OPERATOR' | 'REVIEWER' | 'VIEWER';
+
+export interface AuthUser {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: UserRole;
+  account_status: string;
+  created_at: string;
+  updated_at: string;
+  last_login_at: string | null;
+  permissions: string[];
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in_seconds: number;
+  user: AuthUser;
+}
+
+export interface UserListResponse {
+  total: number;
+  skip: number;
+  limit: number;
+  items: AuthUser[];
 }

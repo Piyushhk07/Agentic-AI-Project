@@ -46,17 +46,21 @@ async def _setup_approved_proposal(
         sim.execution_id, db_session, analysis_type="confirmed"
     )
     assert rca is not None
+    from tests.conftest import create_authenticated_headers
+
+    op_hdrs = await create_authenticated_headers("conc.op@agentic.local", "OPERATOR")
+    rev_hdrs = await create_authenticated_headers("conc.rev@agentic.local", "REVIEWER")
     pr = await client.post(
         "/api/v1/recovery/proposals",
         json={"rca_report_id": str(rca.report_id)},
-        headers=headers,
+        headers=op_hdrs,
     )
     assert pr.status_code in (200, 201), pr.text
     pid = uuid.UUID(pr.json()["proposal_id"])
     ap = await client.post(
         f"/api/v1/recovery/proposals/{pid}/approve",
         json={"proposal_version": 1, "decision_reason": "Concurrency/Matrix test"},
-        headers=headers,
+        headers=rev_hdrs,
     )
     assert ap.status_code == 200, ap.text
     return sim.execution_id, pid
@@ -69,7 +73,9 @@ async def test_multi_worker_concurrency_reconcile_and_rollback_conflicts(
 ) -> None:
     """Validate duplicate execution, concurrent reconcile, concurrent rollback, and stale-version conflict."""
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "sre.concurrent"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("sre.concurrent@agentic.local", "ADMIN")
     transport = ASGITransport(app=app)
     assert AsyncSessionLocal is not None
 
@@ -156,7 +162,9 @@ async def test_kill_switch_cancellation_and_approval_race(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Validate kill-switch boundaries, approval invalidation race, and unsafe rollback blocking."""
-    headers = {"X-Reviewer-Id": "sre.killswitch"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("sre.killswitch@agentic.local", "ADMIN")
     transport = ASGITransport(app=app)
     assert AsyncSessionLocal is not None
 
@@ -230,7 +238,9 @@ async def test_end_to_end_failure_scenario_matrix(
 ) -> None:
     """Run representative failure scenarios through Simulation -> RCA -> Proposal -> Support check."""
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "sre.matrix"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("sre.matrix@agentic.local", "ADMIN")
     transport = ASGITransport(app=app)
     scenarios = [
         "tool_timeout",

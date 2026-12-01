@@ -3,15 +3,14 @@ import { Play } from 'lucide-react';
 import { dashboardApi } from '../api/dashboard';
 import { ApiError } from '../api/client';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import type { AuthUser } from '../types/api';
 
 export interface DemoPageProps {
-  reviewerId: string;
   onNotify: (msg: string) => void;
   onNavigateRecovery: () => void;
 }
 
 export function DemoPage({
-  reviewerId,
   onNotify,
   onNavigateRecovery,
 }: DemoPageProps): JSX.Element {
@@ -26,14 +25,13 @@ export function DemoPage({
       const sim = await dashboardApi.simulateExecution(
         scenario,
         Math.floor(Date.now() % 100000),
-        reviewerId,
       );
       setStepsLog((prev) => [
         ...prev,
         `1. Simulated '${scenario}' execution ${sim.execution_id} (${sim.status}, ${sim.telemetry_events_persisted} telemetry events).`,
       ]);
 
-      await dashboardApi.enqueueRcaForExecution(sim.execution_id, reviewerId);
+      await dashboardApi.enqueueRcaForExecution(sim.execution_id);
       setStepsLog((prev) => [
         ...prev,
         `2. Enqueued confirmed RCA analysis for ${sim.execution_id}.`,
@@ -102,15 +100,13 @@ export function DemoPage({
 }
 
 export interface SettingsPageProps {
-  reviewerId: string;
-  onChangeReviewerId: (id: string) => void;
+  user: AuthUser;
   pollSeconds: number;
   onChangePollSeconds: (sec: number) => void;
 }
 
 export function SettingsPage({
-  reviewerId,
-  onChangeReviewerId,
+  user,
   pollSeconds,
   onChangePollSeconds,
 }: SettingsPageProps): JSX.Element {
@@ -119,19 +115,16 @@ export function SettingsPage({
       <div>
         <h1 className="text-lg font-semibold text-zinc-100">Operator Settings</h1>
         <p className="text-xs text-zinc-400">
-          Configure reviewer identity header (X-Reviewer-Id) and controlled polling interval.
+          Authenticated session profile (identity derived from backend JWT) and polling interval.
         </p>
       </div>
       <div className="rounded-md border border-zinc-800 bg-zinc-900/50 p-4 space-y-4 text-xs">
-        <label className="block space-y-1">
-          <span className="text-zinc-300">Reviewer Identity (X-Reviewer-Id)</span>
-          <input
-            type="text"
-            value={reviewerId}
-            onChange={(e) => onChangeReviewerId(e.target.value)}
-            className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-zinc-200"
-          />
-        </label>
+        <div className="space-y-1">
+          <span className="text-zinc-400">Authenticated Identity</span>
+          <p className="font-mono text-zinc-200">
+            {user.display_name} &lt;{user.email}&gt; ({user.role})
+          </p>
+        </div>
         <label className="block space-y-1">
           <span className="text-zinc-300">Auto-Refresh Interval (seconds, 0 = manual)</span>
           <input
@@ -147,4 +140,3 @@ export function SettingsPage({
     </div>
   );
 }
-

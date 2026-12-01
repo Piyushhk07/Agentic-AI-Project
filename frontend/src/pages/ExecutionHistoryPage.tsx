@@ -12,13 +12,13 @@ import type {
 
 export interface ExecutionHistoryPageProps {
   refreshTick: number;
-  reviewerId: string;
+  permissions: string[];
   onNotify: (msg: string) => void;
 }
 
 export function ExecutionHistoryPage({
   refreshTick,
-  reviewerId,
+  permissions,
   onNotify,
 }: ExecutionHistoryPageProps): JSX.Element {
   const [items, setItems] = useState<RecoveryActionExecutionResponse[]>([]);
@@ -66,7 +66,7 @@ export function ExecutionHistoryPage({
   const handleReconcile = async (actionId: string): Promise<void> => {
     setBusy(true);
     try {
-      const res = await dashboardApi.reconcileExecution(actionId, reviewerId);
+      const res = await dashboardApi.reconcileExecution(actionId);
       onNotify(`Reconciliation result: ${res.reconciliation_status}`);
       setLocalTick((t) => t + 1);
     } catch (err) {
@@ -80,11 +80,10 @@ export function ExecutionHistoryPage({
     if (!detail) return;
     setBusy(true);
     try {
-      await dashboardApi.approveRollback(detail.action_id, rollbackReason, reviewerId);
+      await dashboardApi.approveRollback(detail.action_id, rollbackReason);
       const res = await dashboardApi.rollbackExecution(
         detail.action_id,
         rollbackReason,
-        reviewerId,
       );
       onNotify(`Rollback finished: ${res.status} (${res.rollback_status ?? ''})`);
       setConfirmRollback(false);
@@ -176,15 +175,19 @@ export function ExecutionHistoryPage({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleReconcile(detail.action_id)}
-                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
-              >
-                Reconcile State
-              </button>
-              {detail.status === 'succeeded' && detail.rollback_status !== 'unsupported' ? (
+              {permissions.includes('recovery.reconcile') ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleReconcile(detail.action_id)}
+                  className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+                >
+                  Reconcile State
+                </button>
+              ) : null}
+              {detail.status === 'succeeded' &&
+              detail.rollback_status !== 'unsupported' &&
+              permissions.includes('recovery.rollback') ? (
                 <>
                   <input
                     type="text"

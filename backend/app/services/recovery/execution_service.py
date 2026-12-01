@@ -1014,6 +1014,12 @@ class RecoveryExecutionService:
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Concurrent rollback mutation already committed",
                 ) from None
+            if _dup:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Recovery action has already been rolled back",
+                )
             if crash_point == "during_rollback_before_commit":
                 raise RuntimeError("Simulated crash at point E: during_rollback_before_commit")
 

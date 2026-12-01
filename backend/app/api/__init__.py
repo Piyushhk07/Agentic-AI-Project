@@ -4,11 +4,24 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api import agents, executions, health, observability, predictions, rca, recovery, telemetry
+from app.api import (
+    agents,
+    auth,
+    executions,
+    health,
+    observability,
+    predictions,
+    rca,
+    recovery,
+    telemetry,
+    users,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(health.router)
+api_router.include_router(auth.router)
+api_router.include_router(users.router)
 api_router.include_router(agents.router)
 api_router.include_router(executions.router)
 api_router.include_router(telemetry.router)
@@ -18,4 +31,3 @@ api_router.include_router(rca.router)
 api_router.include_router(recovery.router)
 
 __all__ = ["api_router"]
-

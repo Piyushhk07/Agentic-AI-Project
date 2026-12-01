@@ -14,31 +14,80 @@ export class ApiError extends Error {
 }
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
-  reviewerId?: string;
   signal?: AbortSignal;
+  skipAuthRefresh?: boolean;
+}
+
+let accessToken: string | null = null;
+let refreshInFlight: Promise<string | null> | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+export function setSessionExpiredHandler(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
+async function performSingleFlightRefresh(): Promise<string | null> {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) {
+        setAccessToken(null);
+        sessionExpiredHandler?.();
+        return null;
+      }
+      const data = (await res.json()) as { access_token?: string };
+      const newToken = data.access_token ?? null;
+      setAccessToken(newToken);
+      return newToken;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
 }
 
 export async function apiFetch<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
+  const buildHeaders = (token: string | null): Record<string, string> => {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+    };
+    if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
   };
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (options.reviewerId) {
-    headers['X-Reviewer-Id'] = options.reviewerId;
-  }
 
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method ?? 'GET',
-      headers,
+      credentials: 'include',
+      headers: buildHeaders(accessToken),
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: options.signal,
     });
@@ -47,6 +96,24 @@ export async function apiFetch<T>(
       throw err;
     }
     throw new ApiError(0, 'Backend API unreachable. Verify FastAPI server is running.');
+  }
+
+  if (
+    response.status === 401 &&
+    !options.skipAuthRefresh &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/refresh')
+  ) {
+    const refreshed = await performSingleFlightRefresh();
+    if (refreshed) {
+      response = await fetch(`${API_BASE_URL}${path}`, {
+        method: options.method ?? 'GET',
+        credentials: 'include',
+        headers: buildHeaders(refreshed),
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: options.signal,
+      });
+    }
   }
 
   if (!response.ok) {
@@ -64,6 +131,9 @@ export async function apiFetch<T>(
     throw new ApiError(response.status, detail);
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   return (await response.json()) as T;
 }
-

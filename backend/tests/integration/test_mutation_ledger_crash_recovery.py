@@ -43,10 +43,14 @@ async def _create_approved_proposal(
     rca = await RcaService.analyze_execution(eid, db=db_session, analysis_type="confirmed")
     assert rca is not None
 
+    from tests.conftest import create_authenticated_headers
+
+    op_hdrs = await create_authenticated_headers("crash.op@agentic.local", "OPERATOR")
+    rev_hdrs = await create_authenticated_headers("crash.rev@agentic.local", "REVIEWER")
     cr = await client.post(
         "/api/v1/recovery/proposals",
         json={"rca_report_id": str(rca.report_id)},
-        headers=headers,
+        headers=op_hdrs,
     )
     assert cr.status_code in (200, 201), cr.text
     pid = uuid.UUID(cr.json()["proposal_id"])
@@ -54,7 +58,7 @@ async def _create_approved_proposal(
     app_res = await client.post(
         f"/api/v1/recovery/proposals/{pid}/approve",
         json={"proposal_version": 1, "decision_reason": "Approved for crash-recovery test"},
-        headers=headers,
+        headers=rev_hdrs,
     )
     assert app_res.status_code == 200, app_res.text
     return eid, pid
@@ -67,7 +71,9 @@ async def test_crash_points_a_b_c_d_and_reconciliation(
 ) -> None:
     """Verify atomic rollback before commit, durable ledger after commit, and reconciliation."""
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "sre.crash"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("sre.crash@agentic.local", "ADMIN")
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -233,7 +239,9 @@ async def test_rollback_ledger_crash_recovery_dry_run_and_health(
 ) -> None:
     """Verify rollback mutation ledger, crash points E/E2, dry-run isolation, and health metrics."""
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "sre.rollback"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("sre.rollback@agentic.local", "ADMIN")
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:

@@ -12,7 +12,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.dependencies import get_database_session
+from app.core.dependencies import get_database_session, require_permission
+from app.core.rbac import Permission
+from app.db.models.user import User
 from app.schemas.rca_schemas import (
     RcaEnqueueResponse,
     RcaHealthResponse,
@@ -41,6 +43,7 @@ async def _get_rca_queue_stats(request: Request) -> tuple[int, int, bool]:
 )
 async def request_confirmed_rca(
     execution_id: uuid.UUID,
+    _user: User = Depends(require_permission(Permission.RCA_TRIGGER)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RcaEnqueueResponse:
     """Run or return idempotent confirmed RCA for a terminal execution."""
@@ -77,6 +80,7 @@ async def request_confirmed_rca(
 )
 async def request_predictive_rca(
     prediction_id: uuid.UUID,
+    _user: User = Depends(require_permission(Permission.RCA_TRIGGER)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RcaEnqueueResponse:
     """Run provisional predictive RCA using strictly checkpoint-time evidence."""

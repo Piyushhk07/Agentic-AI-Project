@@ -80,7 +80,10 @@ async def test_immutable_approval_binding_concurrent_exec_rollback_auth_and_reco
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "recovery_execution_enabled", True)
-    headers = {"X-Reviewer-Id": "alice.sre"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("alice.sre@agentic.local", "ADMIN")
+    rev_headers = await create_authenticated_headers("rev.sre@agentic.local", "REVIEWER")
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -96,7 +99,7 @@ async def test_immutable_approval_binding_concurrent_exec_rollback_auth_and_reco
         ap = await client.post(
             f"/api/v1/recovery/proposals/{prop_id}/approve",
             json={"proposal_version": 1, "decision_reason": "Approved"},
-            headers=headers,
+            headers=rev_headers,
         )
         assert ap.status_code == 200
 

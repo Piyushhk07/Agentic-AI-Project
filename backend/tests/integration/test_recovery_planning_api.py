@@ -39,9 +39,10 @@ async def test_recovery_proposal_lifecycle_security_and_audit(
     rca = await RcaService.analyze_execution(sim.execution_id, db=db_session, analysis_type="confirmed")
     assert rca is not None
 
-    headers_dev = {"X-Reviewer-Id": "alice.sre"}
-    jwt_token = create_access_token({"sub": "bob.lead"})
-    headers_jwt = {"Authorization": f"Bearer {jwt_token}"}
+    from tests.conftest import create_authenticated_headers
+
+    headers_dev = await create_authenticated_headers("alice.sre@agentic.local", "OPERATOR")
+    headers_jwt = await create_authenticated_headers("bob.lead@agentic.local", "REVIEWER")
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -54,7 +55,7 @@ async def test_recovery_proposal_lifecycle_security_and_audit(
             json={"rca_report_id": str(rca.report_id)},
             headers={"X-Reviewer-Id": "anonymous"},
         )
-        assert anon.status_code == 403
+        assert anon.status_code in (401, 403)
 
         # 2. Client cannot inject risk_score (extra="forbid" -> 422)
         tamper_req = await client.post(
@@ -110,7 +111,7 @@ async def test_recovery_proposal_lifecycle_security_and_audit(
         )
         assert app_r.status_code == 200
         assert app_r.json()["proposal_status"] == "approved"
-        assert app_r.json()["reviewer_id"] == "bob.lead"
+        assert app_r.json()["reviewer_id"] == "bob.lead@agentic.local"
         assert app_r.json()["execution_triggered"] is False
 
         # 8. Double approval rejected (409)
@@ -122,7 +123,7 @@ async def test_recovery_proposal_lifecycle_security_and_audit(
         assert app2_r.status_code == 409
 
         # 9. Detail endpoint includes immutable audit history
-        det_r = await client.get(f"/api/v1/recovery/proposals/{prop_id}")
+        det_r = await client.get(f"/api/v1/recovery/proposals/{prop_id}", headers=headers_jwt)
         assert det_r.status_code == 200
         actions = [a["action"] for a in det_r.json()["audit_history"]]
         assert "create" in actions
@@ -183,7 +184,10 @@ async def test_critical_blocked_reject_cancel_and_expired_proposals(
     db_session.add(rca_crit)
     await db_session.commit()
 
-    headers = {"X-Reviewer-Id": "alice.sre"}
+    from tests.conftest import create_authenticated_headers
+
+    headers = await create_authenticated_headers("alice.sre@agentic.local", "ADMIN")
+    rev_headers = await create_authenticated_headers("bob.rev@agentic.local", "REVIEWER")
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # CRITICAL proposal is created as 'blocked' and cannot be approved (403)
@@ -199,7 +203,7 @@ async def test_critical_blocked_reject_cancel_and_expired_proposals(
         blk_app = await client.post(
             f"/api/v1/recovery/proposals/{r_crit.json()['proposal_id']}/approve",
             json={"proposal_version": 1},
-            headers=headers,
+            headers=rev_headers,
         )
         assert blk_app.status_code == 403
 
@@ -258,7 +262,7 @@ async def test_critical_blocked_reject_cancel_and_expired_proposals(
         exp_app = await client.post(
             f"/api/v1/recovery/proposals/{pid2}/approve",
             json={"proposal_version": 1},
-            headers=headers,
+            headers=rev_headers,
         )
         assert exp_app.status_code == 409
 

@@ -11,13 +11,13 @@ import type {
 
 export interface ExecutionsPageProps {
   refreshTick: number;
-  reviewerId: string;
+  permissions: string[];
   onNotify: (msg: string) => void;
 }
 
 export function ExecutionsPage({
   refreshTick,
-  reviewerId,
+  permissions,
   onNotify,
 }: ExecutionsPageProps): JSX.Element {
   const [items, setItems] = useState<ExecutionResponse[]>([]);
@@ -76,7 +76,7 @@ export function ExecutionsPage({
 
   const handleEnqueueRca = async (executionId: string): Promise<void> => {
     try {
-      await dashboardApi.enqueueRcaForExecution(executionId, reviewerId);
+      await dashboardApi.enqueueRcaForExecution(executionId);
       onNotify(`RCA analysis queued for execution ${executionId.slice(0, 8)}`);
     } catch (err) {
       onNotify(err instanceof ApiError ? err.detail : 'Failed to enqueue RCA');
@@ -181,13 +181,15 @@ export function ExecutionsPage({
               </h2>
               <p className="text-xs text-zinc-400">{detail.task_description}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleEnqueueRca(detail.execution_id)}
-              className="rounded border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
-            >
-              Trigger RCA Analysis
-            </button>
+            {permissions.includes('rca.trigger') ? (
+              <button
+                type="button"
+                onClick={() => void handleEnqueueRca(detail.execution_id)}
+                className="rounded border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
+              >
+                Trigger RCA Analysis
+              </button>
+            ) : null}
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">

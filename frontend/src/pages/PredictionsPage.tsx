@@ -80,7 +80,10 @@ export function PredictionsPage({ refreshTick }: PredictionsPageProps): JSX.Elem
             </thead>
             <tbody className="divide-y divide-zinc-800/70">
               {items.map((p) => {
-                const pct = Math.round(p.risk_probability * 100);
+                const prob = p.calibrated_probability ?? p.raw_probability ?? p.risk_probability ?? 0;
+                const thresh = p.threshold ?? 0.58;
+                const isAlert = p.alert_decision ?? p.is_alert ?? false;
+                const pct = Math.round(prob * 100);
                 return (
                   <tr key={p.prediction_id} className="hover:bg-zinc-900/60">
                     <td className="px-3 py-2 font-mono text-zinc-300">
@@ -94,26 +97,26 @@ export function PredictionsPage({ refreshTick }: PredictionsPageProps): JSX.Elem
                       <div className="flex items-center gap-2">
                         <div className="h-1.5 w-20 overflow-hidden rounded bg-zinc-800">
                           <div
-                            className={`h-full ${p.is_alert ? 'bg-amber-400' : 'bg-sky-500'}`}
+                            className={`h-full ${isAlert ? 'bg-amber-400' : 'bg-sky-500'}`}
                             style={{ width: `${pct}%` }}
                           />
                         </div>
                         <span className="font-mono text-zinc-200">
-                          {p.risk_probability.toFixed(3)} / {p.threshold.toFixed(2)}
+                          {prob.toFixed(3)} / {thresh.toFixed(2)}
                         </span>
                       </div>
                     </td>
                     <td className="px-3 py-2">
                       <StatusBadge
-                        value={p.is_alert ? 'predicted_risk' : 'below_threshold'}
-                        tone={p.is_alert ? 'amber' : 'grey'}
+                        value={isAlert ? 'predicted_risk' : 'below_threshold'}
+                        tone={isAlert ? 'amber' : 'grey'}
                       />
                     </td>
                     <td className="px-3 py-2 font-mono text-zinc-400">
                       {p.model_version} (v{p.feature_schema_version})
                     </td>
                     <td className="px-3 py-2">
-                      <StatusBadge value={p.execution_status ?? 'unknown'} />
+                      <StatusBadge value={p.prediction_status ?? p.execution_status ?? 'unknown'} />
                     </td>
                   </tr>
                 );

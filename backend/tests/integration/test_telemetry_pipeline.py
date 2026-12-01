@@ -116,7 +116,10 @@ async def test_unacknowledged_message_recovery(db_session: AsyncSession) -> None
 
 
 @pytest.mark.asyncio
-async def test_api_simulate_execution(async_client: AsyncClient) -> None:
+async def test_api_simulate_execution(
+    async_client: AsyncClient,
+    operator_headers: dict[str, str],
+) -> None:
     """Test POST /api/v1/executions/simulate triggers simulation and persists trace."""
     payload: dict[str, Any] = {
         "scenario": "success",
@@ -126,7 +129,11 @@ async def test_api_simulate_execution(async_client: AsyncClient) -> None:
         "persist_to_db": True,
     }
 
-    response = await async_client.post("/api/v1/executions/simulate", json=payload)
+    response = await async_client.post(
+        "/api/v1/executions/simulate",
+        json=payload,
+        headers=operator_headers,
+    )
     assert response.status_code == 201
     data = response.json()
 
@@ -158,7 +165,10 @@ async def test_api_simulate_execution(async_client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_api_simulate_batch(async_client: AsyncClient) -> None:
+async def test_api_simulate_batch(
+    async_client: AsyncClient,
+    operator_headers: dict[str, str],
+) -> None:
     """Test POST /api/v1/executions/simulate/batch executes multi-scenario batch."""
     payload: dict[str, Any] = {
         "count": 3,
@@ -168,7 +178,11 @@ async def test_api_simulate_batch(async_client: AsyncClient) -> None:
         "persist_to_db": True,
     }
 
-    response = await async_client.post("/api/v1/executions/simulate/batch", json=payload)
+    response = await async_client.post(
+        "/api/v1/executions/simulate/batch",
+        json=payload,
+        headers=operator_headers,
+    )
     assert response.status_code == 201
     data = response.json()
     assert isinstance(data, list)

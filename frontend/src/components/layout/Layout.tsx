@@ -8,13 +8,16 @@ import {
   FileSearch,
   HeartPulse,
   LayoutDashboard,
+  LogOut,
   Moon,
   RefreshCw,
   Settings,
   ShieldAlert,
   Sun,
   Terminal,
+  Users,
 } from 'lucide-react';
+import type { AuthUser } from '../../types/api';
 
 export type NavSection =
   | 'overview'
@@ -27,12 +30,14 @@ export type NavSection =
   | 'audit'
   | 'health'
   | 'demo'
+  | 'users'
   | 'settings';
 
 export interface NavItem {
   id: NavSection;
   label: string;
   icon: ReactNode;
+  requiredPermission?: string;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -43,9 +48,25 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'recovery', label: 'Recovery Center', icon: <ShieldAlert className="h-4 w-4" /> },
   { id: 'history', label: 'Execution History', icon: <Terminal className="h-4 w-4" /> },
   { id: 'mutations', label: 'Mutation Ledger', icon: <Database className="h-4 w-4" /> },
-  { id: 'audit', label: 'Audit Logs', icon: <BookOpen className="h-4 w-4" /> },
+  {
+    id: 'audit',
+    label: 'Audit Logs',
+    icon: <BookOpen className="h-4 w-4" />,
+    requiredPermission: 'audit.read',
+  },
   { id: 'health', label: 'System Health', icon: <HeartPulse className="h-4 w-4" /> },
-  { id: 'demo', label: 'E2E Demo', icon: <AlertOctagon className="h-4 w-4" /> },
+  {
+    id: 'demo',
+    label: 'E2E Demo',
+    icon: <AlertOctagon className="h-4 w-4" />,
+    requiredPermission: 'executions.simulate',
+  },
+  {
+    id: 'users',
+    label: 'Users',
+    icon: <Users className="h-4 w-4" />,
+    requiredPermission: 'users.manage',
+  },
   { id: 'settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
 ];
 
@@ -53,10 +74,11 @@ export interface LayoutProps {
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
   apiOnline: boolean | null;
-  reviewerId: string;
+  user: AuthUser;
   darkMode: boolean;
   onToggleTheme: () => void;
   onRefresh: () => void;
+  onLogout: () => void;
   children: ReactNode;
 }
 
@@ -64,12 +86,17 @@ export function Layout({
   activeSection,
   onSelectSection,
   apiOnline,
-  reviewerId,
+  user,
   darkMode,
   onToggleTheme,
   onRefresh,
+  onLogout,
   children,
 }: LayoutProps): JSX.Element {
+  const visibleItems = NAV_ITEMS.filter(
+    (item) => !item.requiredPermission || user.permissions.includes(item.requiredPermission),
+  );
+
   return (
     <div
       className={`min-h-screen flex flex-col md:flex-row ${
@@ -93,7 +120,7 @@ export function Layout({
           </span>
         </div>
         <nav aria-label="Main Navigation" className="flex flex-wrap gap-1 p-2 md:flex-col">
-          {NAV_ITEMS.map((item) => {
+          {visibleItems.map((item) => {
             const active = activeSection === item.id;
             return (
               <button
@@ -122,7 +149,7 @@ export function Layout({
             darkMode ? 'border-zinc-800 bg-zinc-950/90' : 'border-zinc-200 bg-white'
           }`}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span
               className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-xs ${
                 apiOnline === true
@@ -143,8 +170,8 @@ export function Layout({
               />
               {apiOnline === true ? 'API Connected' : apiOnline === false ? 'API Offline' : 'Checking API'}
             </span>
-            <span className="font-mono text-xs text-zinc-500">
-              Reviewer: <strong className="text-zinc-300">{reviewerId}</strong>
+            <span className="font-mono text-xs text-zinc-400">
+              {user.display_name} (<strong className="text-sky-400">{user.role}</strong>)
             </span>
           </div>
 
@@ -165,6 +192,14 @@ export function Layout({
             >
               {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Logout
+            </button>
           </div>
         </header>
 
@@ -173,4 +208,3 @@ export function Layout({
     </div>
   );
 }
-

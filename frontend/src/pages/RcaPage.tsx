@@ -7,14 +7,14 @@ import type { RcaReportResponse } from '../types/api';
 
 export interface RcaPageProps {
   refreshTick: number;
-  reviewerId: string;
+  permissions: string[];
   onNotify: (msg: string) => void;
   onProposalCreated: () => void;
 }
 
 export function RcaPage({
   refreshTick,
-  reviewerId,
+  permissions,
   onNotify,
   onProposalCreated,
 }: RcaPageProps): JSX.Element {
@@ -52,7 +52,7 @@ export function RcaPage({
 
   const handleGenerateProposal = async (reportId: string): Promise<void> => {
     try {
-      const prop = await dashboardApi.createProposal(reportId, reviewerId);
+      const prop = await dashboardApi.createProposal(reportId);
       onNotify(`Created recovery proposal ${prop.proposal_id.slice(0, 8)} (${prop.strategy_id})`);
       onProposalCreated();
     } catch (err) {
@@ -174,13 +174,15 @@ export function RcaPage({
                 {selected.evidence_cutoff_at ?? 'terminal'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleGenerateProposal(selected.report_id)}
-              className="rounded border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
-            >
-              Generate Recovery Proposal
-            </button>
+            {permissions.includes('recovery.proposals.create') ? (
+              <button
+                type="button"
+                onClick={() => void handleGenerateProposal(selected.report_id)}
+                className="rounded border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
+              >
+                Generate Recovery Proposal
+              </button>
+            ) : null}
           </div>
           <p className="text-xs leading-relaxed text-zinc-200">{selected.root_cause}</p>
           <div className="rounded border border-zinc-800 bg-zinc-950/60 p-3">

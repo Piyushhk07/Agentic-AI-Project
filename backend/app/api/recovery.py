@@ -11,7 +11,9 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_database_session, get_development_reviewer
+from app.core.dependencies import get_database_session, require_permission
+from app.core.rbac import Permission
+from app.db.models.user import User
 from app.schemas.recovery_schemas import (
     AuditLogListResponse,
     DryRunPlanResponse,
@@ -49,7 +51,7 @@ router = APIRouter(prefix="/recovery", tags=["Recovery"])
 )
 async def create_recovery_proposal(
     payload: RecoveryProposalCreateRequest,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_PROPOSALS_CREATE)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryProposalResponse:
     """Create a deterministic, risk-evaluated recovery proposal (planning only)."""
@@ -61,9 +63,10 @@ async def create_recovery_proposal(
     return await RecoveryProposalService.create_proposal(
         rca_report_id=payload.rca_report_id,
         db=db,
-        actor=reviewer_id,
+        actor=current_user.email,
         preferred_strategy_id=payload.preferred_strategy_id,
         ttl_minutes=payload.ttl_minutes,
+        created_by_user_id=current_user.user_id,
     )
 
 
@@ -79,6 +82,7 @@ async def list_recovery_proposals(
     rca_report_id: uuid.UUID | None = Query(default=None),
     proposal_status: str | None = Query(default=None),
     risk_level: str | None = Query(default=None),
+    _user: User = Depends(require_permission(Permission.EXECUTIONS_READ)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryProposalListResponse:
     """Return paginated recovery proposals filtered by execution, RCA, status, or risk."""
@@ -105,6 +109,7 @@ async def list_recovery_proposals(
 )
 async def get_recovery_proposal_detail(
     proposal_id: uuid.UUID,
+    _user: User = Depends(require_permission(Permission.EXECUTIONS_READ)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryProposalDetailResponse:
     """Return a recovery proposal with its immutable audit trail."""
@@ -130,7 +135,7 @@ async def get_recovery_proposal_detail(
 async def approve_recovery_proposal(
     proposal_id: uuid.UUID,
     payload: ProposalApproveRequest,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_PROPOSALS_APPROVE)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryProposalResponse:
     """Record human approval for a pending proposal (does not execute remediation)."""
@@ -142,9 +147,10 @@ async def approve_recovery_proposal(
     return await RecoveryProposalService.approve_proposal(
         proposal_id=proposal_id,
         proposal_version=payload.proposal_version,
-        reviewer_id=reviewer_id,
+        reviewer_id=current_user.email,
         decision_reason=payload.decision_reason,
         db=db,
+        approver_user_id=current_user.user_id,
     )
 
 
@@ -156,7 +162,7 @@ async def approve_recovery_proposal(
 async def reject_recovery_proposal(
     proposal_id: uuid.UUID,
     payload: ProposalRejectRequest,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_PROPOSALS_REJECT)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryProposalResponse:
     """Reject a pending recovery proposal with a mandatory reason."""
@@ -168,7 +174,7 @@ async def reject_recovery_proposal(
     return await RecoveryProposalService.reject_proposal(
         proposal_id=proposal_id,
         proposal_version=payload.proposal_version,
-        reviewer_id=reviewer_id,
+        reviewer_id=current_user.email,
         decision_reason=payload.decision_reason,
         db=db,
     )
@@ -182,7 +188,7 @@ async def reject_recovery_proposal(
 async def cancel_recovery_proposal(
     proposal_id: uuid.UUID,
     payload: ProposalCancelRequest,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_PROPOSALS_REJECT)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryProposalResponse:
     """Cancel a pending recovery proposal."""
@@ -194,7 +200,7 @@ async def cancel_recovery_proposal(
     return await RecoveryProposalService.cancel_proposal(
         proposal_id=proposal_id,
         proposal_version=payload.proposal_version,
-        reviewer_id=reviewer_id,
+        reviewer_id=current_user.email,
         decision_reason=payload.decision_reason,
         db=db,
     )
@@ -234,7 +240,7 @@ async def get_recovery_health() -> RecoveryHealthResponse:
 async def dry_run_recovery_proposal(
     proposal_id: uuid.UUID,
     payload: DryRunRequest | None = None,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_EXECUTE)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> DryRunPlanResponse:
     """Validate proposal eligibility and preconditions with zero state mutations."""
@@ -245,7 +251,7 @@ async def dry_run_recovery_proposal(
         )
     return await RecoveryExecutionService.dry_run_proposal(
         proposal_id=proposal_id,
-        reviewer_id=reviewer_id,
+        reviewer_id=current_user.email,
         db=db,
         context=payload.context if payload else None,
     )
@@ -259,7 +265,7 @@ async def dry_run_recovery_proposal(
 async def execute_recovery_proposal(
     proposal_id: uuid.UUID,
     payload: ExecuteProposalRequest | None = None,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_EXECUTE)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryActionExecutionResponse:
     """Execute an approved proposal via registered simulator adapters (kill-switch gated)."""
@@ -270,7 +276,7 @@ async def execute_recovery_proposal(
         )
     return await RecoveryExecutionService.execute_proposal(
         proposal_id=proposal_id,
-        reviewer_id=reviewer_id,
+        reviewer_id=current_user.email,
         db=db,
         idempotency_key=payload.idempotency_key if payload else None,
         context=payload.context if payload else None,
@@ -288,6 +294,7 @@ async def list_recovery_executions(
     proposal_id: uuid.UUID | None = Query(default=None),
     execution_id: uuid.UUID | None = Query(default=None),
     action_status: str | None = Query(default=None),
+    _user: User = Depends(require_permission(Permission.EXECUTIONS_READ)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryActionListResponse:
     """Return paginated recovery execution records."""
@@ -313,6 +320,7 @@ async def list_recovery_executions(
 )
 async def get_recovery_execution_detail(
     recovery_action_id: uuid.UUID,
+    _user: User = Depends(require_permission(Permission.EXECUTIONS_READ)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryActionDetailResponse:
     """Retrieve a single sandboxed recovery action and its audit trail."""
@@ -337,7 +345,7 @@ async def get_recovery_execution_detail(
 )
 async def cancel_recovery_execution(
     recovery_action_id: uuid.UUID,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_EXECUTE)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryActionExecutionResponse:
     """Cancel an active recovery execution safely."""
@@ -348,7 +356,7 @@ async def cancel_recovery_execution(
         )
     return await RecoveryExecutionService.cancel_execution(
         action_id=recovery_action_id,
-        reviewer_id=reviewer_id,
+        reviewer_id=current_user.email,
         db=db,
     )
 
@@ -361,7 +369,7 @@ async def cancel_recovery_execution(
 async def approve_recovery_rollback(
     recovery_action_id: uuid.UUID,
     payload: RollbackExecutionRequest | None = None,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_ROLLBACK)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RollbackApprovalResponse:
     """Create a distinct immutable rollback approval record."""
@@ -372,7 +380,7 @@ async def approve_recovery_rollback(
         )
     return await RecoveryExecutionService.approve_rollback(
         action_id=recovery_action_id,
-        reviewer_id=reviewer_id,
+        reviewer_id=current_user.email,
         decision_reason=payload.reason if payload else None,
         db=db,
     )
@@ -386,7 +394,7 @@ async def approve_recovery_rollback(
 async def rollback_recovery_execution(
     recovery_action_id: uuid.UUID,
     payload: RollbackExecutionRequest | None = None,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_ROLLBACK)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> RecoveryActionExecutionResponse:
     """Restore original simulator state for reversible actions and verify restoration."""
@@ -397,7 +405,7 @@ async def rollback_recovery_execution(
         )
     return await RecoveryExecutionService.rollback_execution(
         action_id=recovery_action_id,
-        reviewer_id=reviewer_id,
+        reviewer_id=current_user.email,
         reason=payload.reason if payload else None,
         db=db,
     )
@@ -410,7 +418,7 @@ async def rollback_recovery_execution(
 )
 async def reconcile_recovery_execution(
     recovery_action_id: uuid.UUID,
-    reviewer_id: str = Depends(get_development_reviewer),
+    current_user: User = Depends(require_permission(Permission.RECOVERY_RECONCILE)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> ReconciliationResponse:
     """Reconcile recovery action against persistent SimulatorState."""
@@ -421,7 +429,7 @@ async def reconcile_recovery_execution(
         )
     return await RecoveryExecutionService.reconcile_action(
         action_id=recovery_action_id,
-        actor=reviewer_id,
+        actor=current_user.email,
         db=db,
     )
 
@@ -449,6 +457,7 @@ async def list_simulator_mutations(
     recovery_action_id: uuid.UUID | None = Query(None),
     execution_id: uuid.UUID | None = Query(None),
     mutation_status: str | None = Query(None),
+    _user: User = Depends(require_permission(Permission.LEDGER_READ)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> SimulatorMutationListResponse:
     """List durable simulator mutation ledger summaries."""
@@ -478,6 +487,7 @@ async def list_audit_logs(
     actor: str | None = Query(None),
     action: str | None = Query(None),
     entity_type: str | None = Query(None),
+    _user: User = Depends(require_permission(Permission.AUDIT_READ)),
     db: AsyncSession | None = Depends(get_database_session),
 ) -> AuditLogListResponse:
     """List read-only audit events with optional filtering."""

@@ -16,7 +16,10 @@ from app.core.dependencies import (
     get_database_session,
     get_stream_producer,
     get_telemetry_ingestion_service,
+    require_permission,
 )
+from app.core.rbac import Permission
+from app.db.models.user import User
 from app.schemas.execution_schemas import (
     ExecutionDetailResponse,
     ExecutionResponse,
@@ -41,6 +44,7 @@ router = APIRouter(prefix="/executions", tags=["Executions"])
 )
 async def simulate_execution(
     payload: SimulateExecutionRequest,
+    _user: User = Depends(require_permission(Permission.EXECUTIONS_SIMULATE)),
     db: AsyncSession | None = Depends(get_database_session),
     agent_service: AgentService = Depends(get_agent_service),
     producer: StreamProducer = Depends(get_stream_producer),
@@ -57,6 +61,7 @@ async def simulate_execution(
 )
 async def simulate_batch_executions(
     payload: SimulateBatchRequest,
+    _user: User = Depends(require_permission(Permission.EXECUTIONS_SIMULATE)),
     db: AsyncSession | None = Depends(get_database_session),
     agent_service: AgentService = Depends(get_agent_service),
     producer: StreamProducer = Depends(get_stream_producer),

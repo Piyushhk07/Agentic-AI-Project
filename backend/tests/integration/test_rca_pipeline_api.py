@@ -41,9 +41,15 @@ async def test_confirmed_and_predictive_rca_cutoff_isolation_and_api(
     )
     exec_fail_id = sim_fail.execution_id
 
+    from tests.conftest import create_authenticated_headers
+
+    op_headers = await create_authenticated_headers("rca.op@agentic.local", "OPERATOR")
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        post_conf = await client.post(f"/api/v1/rca/executions/{exec_fail_id}")
+        post_conf = await client.post(
+            f"/api/v1/rca/executions/{exec_fail_id}",
+            headers=op_headers,
+        )
         assert post_conf.status_code == 202
         conf_data = post_conf.json()
         assert conf_data["analysis_type"] == "confirmed"
@@ -51,7 +57,10 @@ async def test_confirmed_and_predictive_rca_cutoff_isolation_and_api(
         report_id = conf_data["report_id"]
 
         # Duplicate request is idempotent (returns same report_id)
-        post_conf_dup = await client.post(f"/api/v1/rca/executions/{exec_fail_id}")
+        post_conf_dup = await client.post(
+            f"/api/v1/rca/executions/{exec_fail_id}",
+            headers=op_headers,
+        )
         assert post_conf_dup.status_code == 202
         assert post_conf_dup.json()["report_id"] == report_id
 

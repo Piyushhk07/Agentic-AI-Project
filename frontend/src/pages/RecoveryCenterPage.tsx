@@ -15,7 +15,7 @@ import type {
 
 export interface RecoveryCenterPageProps {
   refreshTick: number;
-  reviewerId: string;
+  permissions: string[];
   onNotify: (msg: string) => void;
   onExecuted: () => void;
 }
@@ -24,7 +24,7 @@ type PendingAction = 'approve' | 'reject' | 'cancel' | 'execute' | null;
 
 export function RecoveryCenterPage({
   refreshTick,
-  reviewerId,
+  permissions,
   onNotify,
   onExecuted,
 }: RecoveryCenterPageProps): JSX.Element {
@@ -93,7 +93,7 @@ export function RecoveryCenterPage({
     if (!detail) return;
     setBusy(true);
     try {
-      const res = await dashboardApi.dryRunProposal(detail.proposal_id, reviewerId);
+      const res = await dashboardApi.dryRunProposal(detail.proposal_id);
       setDryRunResult(res);
       onNotify(`Dry-run completed (eligible=${String(res.eligible)}, non-executed)`);
     } catch (err) {
@@ -112,7 +112,6 @@ export function RecoveryCenterPage({
           detail.proposal_id,
           detail.proposal_version,
           decisionReason,
-          reviewerId,
         );
         onNotify(`Approved proposal v${detail.proposal_version}`);
       } else if (pendingAction === 'reject') {
@@ -120,15 +119,14 @@ export function RecoveryCenterPage({
           detail.proposal_id,
           detail.proposal_version,
           decisionReason,
-          reviewerId,
         );
         onNotify(`Rejected proposal v${detail.proposal_version}`);
       } else if (pendingAction === 'cancel') {
-        await dashboardApi.cancelProposal(detail.proposal_id, reviewerId);
+        await dashboardApi.cancelProposal(detail.proposal_id, detail.proposal_version);
         onNotify('Cancelled proposal');
       } else if (pendingAction === 'execute') {
         const idem = `ui-${detail.proposal_id}-v${detail.proposal_version}`;
-        const res = await dashboardApi.executeProposal(detail.proposal_id, idem, reviewerId);
+        const res = await dashboardApi.executeProposal(detail.proposal_id, idem);
         setExecResult(res);
         onNotify(`Execution finished with status: ${res.status}`);
         onExecuted();
@@ -311,7 +309,9 @@ export function RecoveryCenterPage({
               placeholder="Decision reason..."
             />
 
-            {detail.proposal_status === 'pending_approval' && !isCritical ? (
+            {detail.proposal_status === 'pending_approval' &&
+            !isCritical &&
+            permissions.includes('recovery.proposals.approve') ? (
               <>
                 <button
                   type="button"
@@ -338,24 +338,28 @@ export function RecoveryCenterPage({
               </>
             ) : null}
 
-            <button
-              type="button"
-              disabled={busy || detail.proposal_status !== 'approved'}
-              onClick={() => void handleDryRun()}
-              className="rounded border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
-            >
-              Dry Run (Non-Executed)
-            </button>
+            {permissions.includes('recovery.execute') ? (
+              <>
+                <button
+                  type="button"
+                  disabled={busy || detail.proposal_status !== 'approved'}
+                  onClick={() => void handleDryRun()}
+                  className="rounded border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
+                >
+                  Dry Run (Non-Executed)
+                </button>
 
-            <button
-              type="button"
-              disabled={busy || !canExecute}
-              onClick={() => setPendingAction('execute')}
-              className="inline-flex items-center gap-1 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-40"
-            >
-              <Play className="h-3.5 w-3.5" />
-              Execute Simulator Recovery
-            </button>
+                <button
+                  type="button"
+                  disabled={busy || !canExecute}
+                  onClick={() => setPendingAction('execute')}
+                  className="inline-flex items-center gap-1 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-40"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Execute Simulator Recovery
+                </button>
+              </>
+            ) : null}
           </div>
 
           {dryRunResult ? (
