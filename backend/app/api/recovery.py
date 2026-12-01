@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_database_session, get_development_reviewer
 from app.schemas.recovery_schemas import (
+    AuditLogListResponse,
     DryRunPlanResponse,
     DryRunRequest,
     ExecuteProposalRequest,
@@ -32,6 +33,7 @@ from app.schemas.recovery_schemas import (
     RecoveryProposalResponse,
     RollbackApprovalResponse,
     RollbackExecutionRequest,
+    SimulatorMutationListResponse,
 )
 from app.services.recovery.execution_service import RecoveryExecutionService
 from app.services.recovery.recovery_service import RecoveryProposalService
@@ -434,3 +436,61 @@ async def get_recovery_execution_health(
 ) -> RecoveryExecutionHealthResponse:
     """Return kill switch state, registered adapters, and active execution count."""
     return await RecoveryExecutionService.get_execution_health(db)
+
+
+@router.get(
+    "/mutations",
+    response_model=SimulatorMutationListResponse,
+    summary="List durable simulator mutation ledger entries",
+)
+async def list_simulator_mutations(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    recovery_action_id: uuid.UUID | None = Query(None),
+    execution_id: uuid.UUID | None = Query(None),
+    mutation_status: str | None = Query(None),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> SimulatorMutationListResponse:
+    """List durable simulator mutation ledger summaries."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.list_mutations(
+        db=db,
+        skip=skip,
+        limit=limit,
+        recovery_action_id=recovery_action_id,
+        execution_id=execution_id,
+        mutation_status=mutation_status,
+    )
+
+
+@router.get(
+    "/audit-logs",
+    response_model=AuditLogListResponse,
+    summary="List read-only recovery and platform audit logs",
+)
+async def list_audit_logs(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    actor: str | None = Query(None),
+    action: str | None = Query(None),
+    entity_type: str | None = Query(None),
+    db: AsyncSession | None = Depends(get_database_session),
+) -> AuditLogListResponse:
+    """List read-only audit events with optional filtering."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection unavailable",
+        )
+    return await RecoveryExecutionService.list_audit_logs(
+        db=db,
+        skip=skip,
+        limit=limit,
+        actor=actor,
+        action=action,
+        entity_type=entity_type,
+    )

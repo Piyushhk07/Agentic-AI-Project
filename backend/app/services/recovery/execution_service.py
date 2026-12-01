@@ -28,6 +28,7 @@ from app.db.models.simulator_mutation import SimulatorMutation
 from app.db.models.simulator_state import SimulatorState
 from app.schemas.recovery_schemas import (
     AuditEventResponse,
+    AuditLogListResponse,
     DryRunPlanResponse,
     ReconciliationResponse,
     RecoveryActionDetailResponse,
@@ -35,6 +36,8 @@ from app.schemas.recovery_schemas import (
     RecoveryActionListResponse,
     RecoveryExecutionHealthResponse,
     RollbackApprovalResponse,
+    SimulatorMutationListResponse,
+    SimulatorMutationSummaryResponse,
 )
 from app.services.rca.evidence_collector import sanitize_text
 from app.services.recovery.execution_adapters import (
@@ -1493,4 +1496,72 @@ class RecoveryExecutionService:
             verification_failures=ver_fail,
             mutation_ledger_healthy=ledger_healthy,
             worker_healthy=True,
+        )
+
+    @classmethod
+    async def list_mutations(
+        cls,
+        db: AsyncSession,
+        skip: int = 0,
+        limit: int = 50,
+        recovery_action_id: uuid.UUID | None = None,
+        execution_id: uuid.UUID | None = None,
+        mutation_status: str | None = None,
+    ) -> SimulatorMutationListResponse:
+        """List durable simulator mutation ledger summaries (without full state snapshots)."""
+        filters = []
+        if recovery_action_id is not None:
+            filters.append(SimulatorMutation.recovery_action_id == recovery_action_id)
+        if execution_id is not None:
+            filters.append(SimulatorMutation.simulator_execution_id == execution_id)
+        if mutation_status is not None:
+            filters.append(SimulatorMutation.mutation_status == mutation_status)
+
+        total_stmt = select(func.count(SimulatorMutation.mutation_id))
+        items_stmt = select(SimulatorMutation).order_by(SimulatorMutation.created_at.desc())
+        if filters:
+            total_stmt = total_stmt.where(*filters)
+            items_stmt = items_stmt.where(*filters)
+
+        total = int((await db.execute(total_stmt)).scalar_one() or 0)
+        rows = (await db.execute(items_stmt.offset(skip).limit(limit))).scalars().all()
+        return SimulatorMutationListResponse(
+            total=total,
+            skip=skip,
+            limit=limit,
+            items=[SimulatorMutationSummaryResponse.model_validate(r) for r in rows],
+        )
+
+    @classmethod
+    async def list_audit_logs(
+        cls,
+        db: AsyncSession,
+        skip: int = 0,
+        limit: int = 50,
+        actor: str | None = None,
+        action: str | None = None,
+        entity_type: str | None = None,
+    ) -> AuditLogListResponse:
+        """List read-only audit log entries with pagination and filtering."""
+        filters = []
+        if actor is not None:
+            filters.append(AuditLog.actor == actor)
+        if action is not None:
+            filters.append(AuditLog.action == action)
+        if entity_type is not None:
+            filters.append(AuditLog.entity_type == entity_type)
+
+        total_stmt = select(func.count()).select_from(AuditLog)
+        items_stmt = select(AuditLog).order_by(AuditLog.created_at.desc())
+        if filters:
+            total_stmt = total_stmt.where(*filters)
+            items_stmt = items_stmt.where(*filters)
+
+        total = int((await db.execute(total_stmt)).scalar_one() or 0)
+        rows = (await db.execute(items_stmt.offset(skip).limit(limit))).scalars().all()
+        return AuditLogListResponse(
+            total=total,
+            skip=skip,
+            limit=limit,
+            items=[AuditEventResponse.model_validate(r) for r in rows],
         )

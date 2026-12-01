@@ -306,3 +306,44 @@ class RecoveryExecutionHealthResponse(BaseModel):
     mutation_ledger_healthy: bool = True
     worker_healthy: bool
     auth_mode: str = "development_header_or_jwt"
+
+
+class SimulatorMutationSummaryResponse(BaseModel):
+    """Durable simulator mutation ledger summary (without full state snapshots)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    mutation_id: uuid.UUID
+    recovery_action_id: uuid.UUID
+    attempt_id: uuid.UUID
+    proposal_id: uuid.UUID
+    proposal_version: int
+    simulator_execution_id: uuid.UUID
+    mutation_type: str
+    target_resource: str
+    pre_state_version: int
+    post_state_version: int
+    mutation_status: str
+    reversed_by_mutation_id: uuid.UUID | None = None
+    error_message: str | None = None
+    created_at: datetime
+    committed_at: datetime | None = None
+    reversed_at: datetime | None = None
+
+
+class SimulatorMutationListResponse(BaseModel):
+    """Paginated list of durable simulator mutations."""
+
+    total: int
+    skip: int
+    limit: int
+    items: list[SimulatorMutationSummaryResponse]
+
+
+class AuditLogListResponse(BaseModel):
+    """Paginated list of read-only audit events."""
+
+    total: int
+    skip: int
+    limit: int
+    items: list[AuditEventResponse]
