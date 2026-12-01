@@ -965,27 +965,41 @@ class RecoveryExecutionService:
             attempt_status="started",
         )
         db.add(rb_attempt)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Concurrent rollback already in progress",
+            ) from None
 
         sandbox = PersistentSimulatorStateStore.to_sandbox(state_row)
         rb = await adapter.rollback(action.execution_id, sandbox, dict(action.prior_state or {}))
         rb_mutation_id: str | None = None
         if rb.rollback_status == "rolled_back":
-            rb_mut, _dup = await PersistentSimulatorStateStore.commit_mutation_with_ledger(
-                execution_id=action.execution_id,
-                expected_version=state_row.state_version,
-                sandbox=sandbox,
-                recovery_action_id=action.action_id,
-                attempt_id=rb_attempt.attempt_id,
-                proposal_id=action.proposal_id,
-                proposal_version=action.proposal_version or 1,
-                approved_content_hash=action.approved_content_hash or "",
-                idempotency_key=f"mut:rollback:{action.action_id}",
-                mutation_type="rollback_restore",
-                target_resource=f"execution:{action.execution_id}",
-                db=db,
-                reversed_mutation_id=orig_mutation.mutation_id if orig_mutation else None,
-            )
+            try:
+                rb_mut, _dup = await PersistentSimulatorStateStore.commit_mutation_with_ledger(
+                    execution_id=action.execution_id,
+                    expected_version=state_row.state_version,
+                    sandbox=sandbox,
+                    recovery_action_id=action.action_id,
+                    attempt_id=rb_attempt.attempt_id,
+                    proposal_id=action.proposal_id,
+                    proposal_version=action.proposal_version or 1,
+                    approved_content_hash=action.approved_content_hash or "",
+                    idempotency_key=f"mut:rollback:{action.action_id}",
+                    mutation_type="rollback_restore",
+                    target_resource=f"execution:{action.execution_id}",
+                    db=db,
+                    reversed_mutation_id=orig_mutation.mutation_id if orig_mutation else None,
+                )
+            except IntegrityError:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Concurrent rollback mutation already committed",
+                ) from None
             if crash_point == "during_rollback_before_commit":
                 raise RuntimeError("Simulated crash at point E: during_rollback_before_commit")
 
@@ -1263,6 +1277,7 @@ class RecoveryExecutionService:
         active_cnt = queued_cnt = interrupted_cnt = timed_out_cnt = backlog_cnt = retries_sum = 0
         total_mut = committed_mut = failed_mut = reversed_mut = unknown_mut = 0
         dup_mut = awaiting_ver_mut = rb_conflicts = 0
+        succ_wf = fail_wf = ver_fail = 0
         state_healthy = False
         ledger_healthy = False
         if db is not None:
@@ -1422,6 +1437,36 @@ class RecoveryExecutionService:
                 ).scalar_one()
                 or 0
             )
+            succ_wf = int(
+                (
+                    await db.execute(
+                        select(func.count(RecoveryAction.action_id)).where(
+                            RecoveryAction.status.in_(["succeeded", "rolled_back"])
+                        )
+                    )
+                ).scalar_one()
+                or 0
+            )
+            fail_wf = int(
+                (
+                    await db.execute(
+                        select(func.count(RecoveryAction.action_id)).where(
+                            RecoveryAction.status.in_(["failed", "timed_out", "rollback_failed"])
+                        )
+                    )
+                ).scalar_one()
+                or 0
+            )
+            ver_fail = int(
+                (
+                    await db.execute(
+                        select(func.count(RecoveryAction.action_id)).where(
+                            RecoveryAction.verification_status == "verified_failure"
+                        )
+                    )
+                ).scalar_one()
+                or 0
+            )
 
         return RecoveryExecutionHealthResponse(
             execution_enabled=settings.recovery_execution_enabled,
@@ -1443,6 +1488,9 @@ class RecoveryExecutionService:
             duplicate_mutation_attempts=dup_mut,
             mutations_awaiting_verification=awaiting_ver_mut,
             rollback_conflicts=rb_conflicts,
+            successful_workflows=succ_wf,
+            failed_workflows=fail_wf,
+            verification_failures=ver_fail,
             mutation_ledger_healthy=ledger_healthy,
             worker_healthy=True,
         )

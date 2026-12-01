@@ -26,7 +26,40 @@
 - **Ledger-Backed Rollback:** Reversible rollbacks atomically commit a `rollback_restore` mutation and mark the original `SimulatorMutation` as `reversed` (`reversed_by_mutation_id`, `reversed_at`).
 - **Health Observability:** `GET /api/v1/recovery/execution/health` exposes `total_mutations`, `committed_mutations`, `failed_mutations`, `reversed_mutations`, `unknown_outcome_mutations`, `duplicate_mutation_attempts`, `mutations_awaiting_verification`, `rollback_conflicts`, and `mutation_ledger_healthy`.
 
-## 4. Windows `.venv` Verification Commands
+## 4. End-to-End Lifecycle & Crash-Recovery Architecture (`Task 1.6.2.3`)
+
+```mermaid
+sequenceDiagram
+    participant Sim as Agent Simulator
+    participant Red as Redis Streams
+    participant ShW as ShadowStreamWorker
+    participant RcaW as RcaStreamWorker
+    participant Prop as RecoveryProposalService
+    participant Exec as RecoveryExecutionService
+    participant PG as PostgreSQL (State + Ledger)
+
+    Sim->>Red: Publish telemetry & checkpoint triggers
+    Red->>ShW: XREADGROUP -> evaluate_checkpoint -> XACK
+    ShW->>PG: Persist ShadowPrediction
+    Red->>RcaW: XREADGROUP -> analyze_execution -> XACK
+    RcaW->>PG: Persist RcaReport (cutoff enforced)
+    Prop->>PG: Create RecoveryProposal + RiskEvaluator
+    Prop->>PG: Human Approve -> RecoveryApproval(execution)
+    Exec->>PG: Dry-Run (read-only, 0 mutations)
+    Exec->>PG: Create RecoveryAction + RecoveryExecutionAttempt(started)
+    Exec->>PG: Single TX: FOR UPDATE SimulatorState + SimulatorMutation(committed)
+    Exec->>Exec: RecoveryVerificationService.verify()
+    Exec->>PG: Update RecoveryAction(succeeded) + AuditLog
+    Exec->>PG: Rollback Approval -> Atomic rollback_restore + mark reversed
+```
+
+### Key Reliability & Provenance Guarantees
+- **Transaction Boundaries:** `PersistentSimulatorStateStore.commit_mutation_with_ledger()` commits `simulator_states` updates, `state_version` increments, and `simulator_mutations` inserts in one atomic PostgreSQL transaction.
+- **Worker Ownership & Redis Boundaries:** Telemetry (`StreamConsumer`), Shadow Prediction (`ShadowStreamWorker`), and RCA (`RcaStreamWorker`) use isolated Redis Streams consumer groups and `XACK` only after PostgreSQL commit. Recovery execution is API-driven (`RecoveryExecutionService`) with PostgreSQL row locks (`FOR UPDATE`) and unique `idempotency_key` constraints; if driven by a Redis consumer, `execute_proposal()` is idempotent across `XAUTOCLAIM` redeliveries.
+- **Invariant Checker:** `MutationLedgerInvariantChecker.check_all()` (`backend/app/services/recovery/ledger_invariants.py`) validates all 12 ledger invariants without mutating state.
+- **Unverified / Out-of-Scope Scenarios:** Autonomous execution (`autonomous_execution_enabled = false`), real external tool execution, and `CRITICAL`-risk proposal execution remain intentionally blocked.
+
+## 5. Windows `.venv` Verification Commands
 - **Migrations:** `Push-Location backend; ..\.venv\Scripts\alembic.exe upgrade head; Pop-Location`
 - **Focused Tests:** `.\.venv\Scripts\python.exe -m pytest backend/tests/unit/test_recovery_execution_adapters.py backend/tests/integration/test_recovery_execution_api.py -v --tb=short`
 - **Full Suite:** `.\.venv\Scripts\python.exe -m pytest backend/tests -v --tb=short`

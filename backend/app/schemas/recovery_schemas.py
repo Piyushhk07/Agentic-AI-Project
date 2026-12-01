@@ -300,6 +300,9 @@ class RecoveryExecutionHealthResponse(BaseModel):
     duplicate_mutation_attempts: int = 0
     mutations_awaiting_verification: int = 0
     rollback_conflicts: int = 0
+    successful_workflows: int = 0
+    failed_workflows: int = 0
+    verification_failures: int = 0
     mutation_ledger_healthy: bool = True
     worker_healthy: bool
     auth_mode: str = "development_header_or_jwt"
