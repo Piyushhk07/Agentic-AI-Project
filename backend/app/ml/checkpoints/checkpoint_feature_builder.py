@@ -494,3 +494,185 @@ class CheckpointFeatureBuilder:
             df[TARGET_COLUMN] = pd.to_numeric(df[TARGET_COLUMN], errors="coerce").fillna(0).astype("int64")
         return df
 
+
+def extract_live_checkpoint_features(
+    execution: CheckpointExecutionRecord,
+    agent: AgentRecord | None,
+    steps: list[CheckpointStepRecord],
+    tool_calls: list[CheckpointToolCallRecord],
+    telemetry_events: list[CheckpointTelemetryRecord],
+    prior_agent_executions: list[CheckpointExecutionRecord],
+    prior_agent_tool_calls: list[CheckpointToolCallRecord],
+    concurrent_executions_at_t: int,
+    checkpoint_policy: str,
+    lookback_days: int = 30,
+) -> tuple[dict[str, float | int], datetime, int] | None:
+    """Extract point-in-time-safe checkpoint features for a single live/shadow checkpoint.
+
+    Never reads ``execution.status`` or ``execution.completed_at`` as model features.
+    Returns ``(features_dict, checkpoint_time, checkpoint_step)`` or ``None`` if the
+    target checkpoint step has not completed or has missing latency.
+    """
+    if execution.started_at is None:
+        return None
+    if execution.status in ("cancelled", "pending"):
+        return None
+
+    started_utc = _ensure_utc(execution.started_at)
+    archetype = agent.type if agent is not None else "unknown"
+    agent_type_code = AGENT_TYPE_ENCODING.get(archetype, -1)
+    config = agent.config if agent is not None and isinstance(agent.config, dict) else {}
+    raw_expected = config.get("expected_steps")
+    expected_steps = (
+        int(raw_expected)
+        if isinstance(raw_expected, int) and raw_expected >= 1
+        else ARCHETYPE_DEFAULT_EXPECTED_STEPS.get(archetype, 6)
+    )
+
+    if checkpoint_policy == "early_step_2":
+        target_step_num = 2
+    elif checkpoint_policy == "mid_50pct":
+        target_step_num = max(3, math.floor(0.5 * expected_steps))
+        if target_step_num == 2:
+            return None
+    else:
+        return None
+
+    step_entries: list[tuple[CheckpointStepRecord, datetime, datetime | None]] = []
+    for st in steps:
+        st_start = _ensure_utc(st.started_at)
+        st_end = (
+            st_start + timedelta(milliseconds=st.latency_ms)
+            if st.latency_ms is not None
+            else None
+        )
+        step_entries.append((st, st_start, st_end))
+    step_entries.sort(key=lambda item: item[0].step_number)
+
+    step_by_num = {st.step_number: (st, st_start, st_end) for st, st_start, st_end in step_entries}
+    if target_step_num not in step_by_num:
+        return None
+
+    _st, _st_start, cp_time = step_by_num[target_step_num]
+    if cp_time is None:
+        return None
+
+    # Pre-start historical context strictly before execution.started_at
+    window_start = started_utc - timedelta(days=lookback_days)
+    prior_execs = [
+        p
+        for p in prior_agent_executions
+        if p.execution_id != execution.execution_id
+        and p.completed_at is not None
+        and p.started_at is not None
+        and _ensure_utc(p.completed_at) < started_utc
+        and _ensure_utc(p.started_at) >= window_start
+    ]
+    hist_agent_failure_rate = (
+        sum(1 for p in prior_execs if p.status in FAILURE_STATUSES) / len(prior_execs)
+        if prior_execs
+        else 0.0
+    )
+
+    prior_tools = [
+        tc
+        for tc in prior_agent_tool_calls
+        if tc.execution_id != execution.execution_id
+        and _ensure_utc(tc.called_at) >= window_start
+        and tc.latency_ms is not None
+        and _ensure_utc(tc.called_at) + timedelta(milliseconds=tc.latency_ms) < started_utc
+    ]
+    hist_tool_success_rate = (
+        sum(1 for tc in prior_tools if tc.success) / len(prior_tools) if prior_tools else 1.0
+    )
+    hist_lats = [float(tc.latency_ms) for tc in prior_tools if tc.latency_ms is not None]
+    hist_tool_avg_latency_ms = float(np.mean(hist_lats)) if hist_lats else 0.0
+
+    completed_steps = [
+        (st, st_start, st_end)
+        for st, st_start, st_end in step_entries
+        if st.step_number <= target_step_num and st_end is not None and st_end <= cp_time
+    ]
+    completed_steps_count = len(completed_steps)
+    step_lats = [float(st.latency_ms) for st, _, _ in completed_steps if st.latency_ms is not None]
+    avg_step_lat = float(np.mean(step_lats)) if step_lats else 0.0
+    max_step_lat = float(np.max(step_lats)) if step_lats else 0.0
+    elapsed_ms = max(0.0, (cp_time - started_utc).total_seconds() * 1000.0)
+
+    step_end_map = {st.step_id: st_end for st, _, st_end in step_entries}
+    completed_step_ids = {st.step_id for st, _, _ in completed_steps}
+    obs_tools: list[CheckpointToolCallRecord] = []
+    for tc in tool_calls:
+        called_utc = _ensure_utc(tc.called_at)
+        if tc.latency_ms is not None:
+            avail_utc: datetime | None = called_utc + timedelta(milliseconds=tc.latency_ms)
+        elif tc.step_id is not None and tc.step_id in step_end_map:
+            avail_utc = step_end_map[tc.step_id]
+        else:
+            avail_utc = None
+        if (avail_utc is not None and avail_utc <= cp_time) or (
+            avail_utc is None and tc.step_id in completed_step_ids
+        ):
+            obs_tools.append(tc)
+
+    tc_count = len(obs_tools)
+    tc_failures = sum(1 for tc in obs_tools if not tc.success)
+    tc_timeouts = sum(
+        1 for tc in obs_tools if tc.error_message and "timeout" in tc.error_message.lower()
+    )
+    tc_lats = [float(tc.latency_ms) for tc in obs_tools if tc.latency_ms is not None]
+    avg_tc_lat = float(np.mean(tc_lats)) if tc_lats else 0.0
+    max_tc_lat = float(np.max(tc_lats)) if tc_lats else 0.0
+    tc_success_rate = 1.0 - (tc_failures / tc_count) if tc_count > 0 else 1.0
+    unique_tools = len({tc.tool_name for tc in obs_tools})
+
+    obs_events = [
+        ev
+        for ev in telemetry_events
+        if _ensure_utc(ev.created_at) <= cp_time
+        and (ev.ingested_at is None or _ensure_utc(ev.ingested_at) <= cp_time)
+    ]
+    tool_retries = sum(1 for ev in obs_events if ev.event_type == "tool_retry")
+    err_events = sum(1 for ev in obs_events if ev.severity in ("error", "critical"))
+    warn_events = sum(1 for ev in obs_events if ev.severity == "warning")
+    tokens_so_far = sum(
+        tok
+        for ev in obs_events
+        if ev.event_type == "token_count"
+        and (tok := _extract_valid_tokens(ev.payload)) is not None
+    )
+    latency_ratio = (
+        avg_tc_lat / max(hist_tool_avg_latency_ms, 1.0)
+        if tc_count > 0 and hist_tool_avg_latency_ms > 0
+        else 1.0
+    )
+
+    features: dict[str, float | int] = {
+        "agent_type_code": int(agent_type_code),
+        "concurrent_executions_at_t": int(max(0, concurrent_executions_at_t)),
+        "completed_steps_so_far": int(completed_steps_count),
+        "expected_steps": int(expected_steps),
+        "remaining_expected_steps": int(max(0, expected_steps - completed_steps_count)),
+        "progress_ratio": round(completed_steps_count / max(expected_steps, 1), 6),
+        "elapsed_execution_ms": round(elapsed_ms, 3),
+        "avg_step_latency_so_far_ms": round(avg_step_lat, 3),
+        "max_step_latency_so_far_ms": round(max_step_lat, 3),
+        "tool_call_count_so_far": int(tc_count),
+        "tool_failure_count_so_far": int(tc_failures),
+        "tool_timeout_count_so_far": int(tc_timeouts),
+        "tool_retry_count_so_far": int(tool_retries),
+        "tool_success_rate_so_far": round(tc_success_rate, 6),
+        "avg_tool_latency_so_far_ms": round(avg_tc_lat, 3),
+        "max_tool_latency_so_far_ms": round(max_tc_lat, 3),
+        "unique_tools_used_so_far": int(unique_tools),
+        "error_events_so_far": int(err_events),
+        "warning_events_so_far": int(warn_events),
+        "tokens_consumed_so_far": int(tokens_so_far),
+        "latency_ratio_vs_hist_baseline": round(latency_ratio, 6),
+        "hist_agent_failure_rate": round(hist_agent_failure_rate, 6),
+        "hist_tool_success_rate": round(hist_tool_success_rate, 6),
+        "recent_failure_rate_1h": 0.0,  # Excluded in Variant B; kept 0.0 for schema completeness
+    }
+    return features, cp_time, target_step_num
+
+

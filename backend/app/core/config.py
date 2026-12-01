@@ -99,6 +99,48 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str = Field(default="http://localhost:4317", description="OTLP collector gRPC/HTTP endpoint")
     prometheus_enabled: bool = Field(default=True, description="Expose Prometheus metrics endpoint at /metrics")
 
+    # Shadow-Mode In-Flight Checkpoint Prediction (Task 1.4.4.3 — Read-Only)
+    shadow_prediction_enabled: bool = Field(
+        default=True,
+        description="Enable read-only in-flight shadow failure prediction (never triggers recovery)",
+    )
+    shadow_model_dir: str = Field(
+        default="ml/artifacts/shadow_checkpoint_v1",
+        description="Directory containing Variant B XGBoost model, Platt calibrator, and manifest",
+    )
+    shadow_model_version: str = Field(
+        default="checkpoint-xgb-b-v1.0.0",
+        description="Expected shadow model version string",
+    )
+    shadow_feature_schema_version: str = Field(
+        default="1.0.0",
+        description="Expected checkpoint feature schema version",
+    )
+    shadow_threshold: float = Field(
+        default=0.58,
+        description="Calibrated probability threshold for shadow alert decision",
+    )
+    shadow_redis_stream_key: str = Field(
+        default="telemetry:shadow_checkpoints",
+        description="Dedicated Redis Stream for shadow checkpoint triggers (isolated from telemetry:events)",
+    )
+    shadow_redis_stream_group: str = Field(
+        default="shadow_prediction_group",
+        description="Redis consumer group for shadow checkpoint prediction worker",
+    )
+    shadow_worker_concurrency: int = Field(
+        default=2,
+        description="Maximum concurrent shadow prediction evaluations",
+    )
+    shadow_queue_maxsize: int = Field(
+        default=500,
+        description="Bounded queue size for shadow checkpoint worker",
+    )
+    shadow_inference_timeout_seconds: float = Field(
+        default=2.0,
+        description="Timeout in seconds for a single shadow inference call",
+    )
+
     # Tool Execution Allowlist (AGENTS.md Section 8.3)
     allowed_tools: frozenset[str] = frozenset({
         "query_telemetry",

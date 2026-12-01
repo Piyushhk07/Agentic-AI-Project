@@ -195,6 +195,9 @@ class AgentService:
             # If not publishing to stream, persist telemetry events directly to DB
             await TelemetryIngestionService.persist_events_batch(events, db)
 
+        if payload.persist_to_db and db is not None:
+            await AgentService.enqueue_shadow_checkpoints_safe(sim.execution_id)
+
         return SimulateExecutionResponse(
             execution_id=sim.execution_id,
             agent_id=sim.agent_id,
@@ -344,3 +347,23 @@ class AgentService:
         stmt = select(Execution).order_by(Execution.started_at.desc()).offset(skip).limit(limit)
         result = await db.execute(stmt)
         return [ExecutionResponse.model_validate(e) for e in result.scalars().all()]
+
+    @staticmethod
+    async def enqueue_shadow_checkpoints_safe(execution_id: uuid.UUID) -> None:
+        """Non-blockingly enqueue shadow checkpoint triggers; never raises or blocks execution."""
+        from app.core.config import settings
+
+        if not settings.shadow_prediction_enabled:
+            return
+        from app.services.prediction.shadow_stream_worker import ShadowStreamProducer
+
+        producer = ShadowStreamProducer()
+        try:
+            await producer.enqueue_execution_checkpoints(execution_id)
+        except Exception as exc:
+            logger.debug("Shadow checkpoint enqueue skipped for %s: %s", execution_id, exc)
+        finally:
+            try:
+                await producer.close()
+            except Exception:
+                pass

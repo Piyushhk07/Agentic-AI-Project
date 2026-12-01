@@ -27,6 +27,7 @@ from app.schemas.observability_schemas import (
 )
 from app.services.observability.health_service import HealthService
 from app.services.observability.metrics_service import MetricsService
+from app.services.prediction.shadow_prediction_service import ShadowPredictionService
 from app.services.telemetry.stream_consumer import StreamConsumer
 
 router = APIRouter(prefix="/observability", tags=["Observability"])
@@ -63,12 +64,15 @@ async def get_platform_overview(
     platform_status = infrastructure.overall_status
     uptime = round(time.monotonic() - _APP_START_TIME, 1)
 
+    shadow_overview = await ShadowPredictionService.get_overview(db=db)
+
     return PlatformOverviewResponse(
         platform_status=platform_status,
         executions=executions,
         latency=latency,
         telemetry=telemetry,
         infrastructure=infrastructure,
+        shadow_prediction=shadow_overview,
         uptime_seconds=uptime,
         computed_at=datetime.now(UTC),
     )

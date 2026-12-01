@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.shadow_prediction_schemas import ShadowPredictionOverviewResponse
+
 # ---------------------------------------------------------------------------
 # Shared types
 # ---------------------------------------------------------------------------
@@ -164,6 +166,10 @@ class PlatformOverviewResponse(BaseModel):
     latency: LatencyPercentilesResponse
     telemetry: TelemetryMetricsResponse
     infrastructure: InfrastructureHealthResponse
+    shadow_prediction: ShadowPredictionOverviewResponse | None = Field(
+        default=None,
+        description="Read-only shadow-mode in-flight failure prediction summary",
+    )
     uptime_seconds: float | None = Field(None, description="Process uptime in seconds")
     computed_at: datetime
 
