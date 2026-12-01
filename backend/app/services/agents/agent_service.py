@@ -7,8 +7,11 @@ Complies with AGENTS.md Architecture Rule #1 & #2, Section 3.2, and Section 3.3.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 import uuid
+from datetime import timedelta
 from typing import Any, cast
 
 from sqlalchemy import select
@@ -182,7 +185,12 @@ class AgentService:
         events = TelemetryGenerator.generate_events_for_execution(sim)
 
         if payload.persist_to_db and db is not None:
-            await AgentService.save_simulated_execution(sim, db)
+            await AgentService.run_simulated_execution_incrementally(
+                sim_data=sim,
+                events=events,
+                db=db,
+                persist_telemetry_directly=not payload.publish_to_stream,
+            )
 
         stream_ids: list[str] = []
         if payload.publish_to_stream and producer is not None:
@@ -190,13 +198,6 @@ class AgentService:
                 stream_ids = await producer.publish_batch(events)
             except Exception as stream_err:
                 logger.warning("Stream publishing encountered error: %s", stream_err)
-
-        if payload.persist_to_db and db is not None and not payload.publish_to_stream:
-            # If not publishing to stream, persist telemetry events directly to DB
-            await TelemetryIngestionService.persist_events_batch(events, db)
-
-        if payload.persist_to_db and db is not None:
-            await AgentService.enqueue_shadow_checkpoints_safe(sim.execution_id)
 
         return SimulateExecutionResponse(
             execution_id=sim.execution_id,
@@ -347,6 +348,169 @@ class AgentService:
         stmt = select(Execution).order_by(Execution.started_at.desc()).offset(skip).limit(limit)
         result = await db.execute(stmt)
         return [ExecutionResponse.model_validate(e) for e in result.scalars().all()]
+
+    @staticmethod
+    async def run_simulated_execution_incrementally(
+        sim_data: SimulatedExecution,
+        events: list[Any],
+        db: AsyncSession,
+        persist_telemetry_directly: bool = True,
+        shadow_producer: Any | None = None,
+        step_delay_seconds: float = 0.0,
+    ) -> Execution:
+        """Persist an execution step-by-step and emit live shadow checkpoint triggers.
+
+        1. Persists Execution with status='running' and completed_at=None.
+        2. Commits each step, its tool calls, and its telemetry events incrementally.
+        3. After step 2 and midpoint step commit (while status=='running' and before
+           the next step starts), non-blockingly enqueues shadow checkpoint triggers.
+        4. Finalizes Execution with terminal status and completed_at.
+        """
+        from app.ml.checkpoints.checkpoint_contract import ARCHETYPE_DEFAULT_EXPECTED_STEPS
+
+        agent = await AgentService.get_or_create_simulator_agent(db, sim_data.agent_id)
+        cfg = agent.config if isinstance(agent.config, dict) else {}
+        raw_expected = cfg.get("expected_steps")
+        expected_steps = (
+            int(raw_expected)
+            if isinstance(raw_expected, int) and raw_expected >= 1
+            else ARCHETYPE_DEFAULT_EXPECTED_STEPS.get(agent.type, 6)
+        )
+        mid_step_num = max(3, math.floor(0.5 * expected_steps))
+
+        execution = Execution(
+            execution_id=sim_data.execution_id,
+            agent_id=sim_data.agent_id,
+            task_id=sim_data.task_id,
+            status="running",
+            started_at=sim_data.started_at,
+            completed_at=None,
+            error_message=None,
+            outcome=None,
+        )
+        db.add(execution)
+        await db.commit()
+        await db.refresh(execution)
+
+        persisted_event_ids: set[uuid.UUID] = set()
+
+        for step in sim_data.steps:
+            orm_step = ExecutionStep(
+                step_id=step.step_id,
+                execution_id=sim_data.execution_id,
+                step_number=step.step_number,
+                step_type=step.step_type,
+                input=step.input,
+                output=step.output,
+                latency_ms=step.latency_ms,
+                started_at=step.started_at,
+            )
+            db.add(orm_step)
+
+            for tc in step.tool_calls:
+                orm_tc = ToolCall(
+                    tool_call_id=tc.tool_call_id,
+                    execution_id=sim_data.execution_id,
+                    step_id=step.step_id,
+                    tool_name=tc.tool_name,
+                    arguments=tc.arguments,
+                    response=tc.response,
+                    latency_ms=tc.latency_ms,
+                    success=tc.success,
+                    error_message=tc.error_message,
+                    called_at=tc.called_at,
+                )
+                db.add(orm_tc)
+
+            await db.commit()
+
+            step_end = step.started_at + timedelta(milliseconds=step.latency_ms)
+            if persist_telemetry_directly and events:
+                step_events = [
+                    ev
+                    for ev in events
+                    if (ev.event_id not in persisted_event_ids)
+                    and ev.created_at is not None
+                    and ev.created_at <= step_end
+                ]
+                if step_events:
+                    await TelemetryIngestionService.persist_events_batch(step_events, db)
+                    for ev in step_events:
+                        if ev.event_id is not None:
+                            persisted_event_ids.add(ev.event_id)
+
+            # Live checkpoint triggers BEFORE advancing to next step (only while running)
+            if step.step_number == 2:
+                await AgentService.enqueue_shadow_checkpoint_for_step(
+                    execution_id=sim_data.execution_id,
+                    execution_status=execution.status,
+                    checkpoint_policy="early_step_2",
+                    shadow_producer=shadow_producer,
+                )
+            elif step.step_number == mid_step_num and mid_step_num != 2:
+                await AgentService.enqueue_shadow_checkpoint_for_step(
+                    execution_id=sim_data.execution_id,
+                    execution_status=execution.status,
+                    checkpoint_policy="mid_50pct",
+                    shadow_producer=shadow_producer,
+                )
+
+            if step_delay_seconds > 0:
+                await asyncio.sleep(step_delay_seconds)
+
+        if persist_telemetry_directly and events:
+            remaining_events = [
+                ev for ev in events if ev.event_id not in persisted_event_ids
+            ]
+            if remaining_events:
+                await TelemetryIngestionService.persist_events_batch(remaining_events, db)
+
+        execution.status = sim_data.status
+        execution.completed_at = sim_data.completed_at
+        execution.error_message = sim_data.error_message
+        execution.outcome = sim_data.outcome
+        await db.commit()
+        await db.refresh(execution)
+        return execution
+
+    @staticmethod
+    async def enqueue_shadow_checkpoint_for_step(
+        execution_id: uuid.UUID,
+        execution_status: str,
+        checkpoint_policy: str,
+        shadow_producer: Any | None = None,
+    ) -> str | None:
+        """Non-blockingly enqueue a single checkpoint trigger if execution is running."""
+        from app.core.config import settings
+
+        if not settings.shadow_prediction_enabled:
+            return None
+        if execution_status != "running":
+            return None
+
+        from app.services.prediction.shadow_stream_worker import ShadowStreamProducer
+
+        owns = shadow_producer is None
+        producer = shadow_producer or ShadowStreamProducer()
+        try:
+            return await asyncio.wait_for(
+                producer.enqueue_checkpoint(execution_id, checkpoint_policy),
+                timeout=1.0,
+            )
+        except Exception as exc:
+            logger.debug(
+                "Shadow checkpoint enqueue skipped for %s (%s): %s",
+                execution_id,
+                checkpoint_policy,
+                exc,
+            )
+            return None
+        finally:
+            if owns:
+                try:
+                    await producer.close()
+                except Exception:
+                    pass
 
     @staticmethod
     async def enqueue_shadow_checkpoints_safe(execution_id: uuid.UUID) -> None:

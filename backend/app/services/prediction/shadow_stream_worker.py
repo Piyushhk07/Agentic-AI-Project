@@ -66,8 +66,6 @@ class ShadowStreamProducer:
                 "checkpoint_policy": checkpoint_policy,
                 "data": payload,
             },
-            maxlen=settings.shadow_queue_maxsize,
-            approximate=True,
         )
         return str(entry_id)
 
@@ -106,7 +104,7 @@ class ShadowStreamWorker:
         self._redis = redis_client
         self._stream_key = stream_key or settings.shadow_redis_stream_key
         self._group_name = group_name or settings.shadow_redis_stream_group
-        self._consumer_id = consumer_id or f"shadow-worker-{uuid.uuid4().hex[:8]}"
+        self._consumer_id = consumer_id or "shadow-worker-primary"
         self._owns_client = redis_client is None
         self._semaphore = asyncio.Semaphore(max(1, settings.shadow_worker_concurrency))
         self._running = False
@@ -207,6 +205,43 @@ class ShadowStreamWorker:
             results = await asyncio.gather(*tasks, return_exceptions=True)
             processed = sum(1 for r in results if r is True)
         return processed
+
+    async def trim_acknowledged(self, max_retention: int = 10000) -> int:
+        """Safely trim only acknowledged entries when stream exceeds max_retention.
+
+        Never trims any unconsumed entry (> last_delivered_id) or any pending
+        entry in the consumer group's PEL.
+        """
+        client = await self._get_client()
+        stream_len = int(await client.xlen(self._stream_key))
+        if stream_len <= max_retention:
+            return 0
+
+        groups = await client.xinfo_groups(self._stream_key)
+        last_delivered_id: str | None = None
+        for grp in groups:
+            if grp.get("name") == self._group_name:
+                last_delivered_id = grp.get("last-delivered-id")
+                break
+        if not last_delivered_id or last_delivered_id == "0-0":
+            return 0
+
+        pending_info = await client.xpending(self._stream_key, self._group_name)
+        min_pending_id = (
+            pending_info.get("min") if isinstance(pending_info, dict) else None
+        )
+
+        # Safe upper bound: strictly <= both last_delivered_id and min_pending_id
+        safe_id = last_delivered_id
+        if min_pending_id:
+            p_ms, p_seq = (int(x) for x in str(min_pending_id).split("-"))
+            d_ms, d_seq = (int(x) for x in str(last_delivered_id).split("-"))
+            if (p_ms, p_seq) <= (d_ms, d_seq):
+                # Keep min_pending_id and everything after it
+                safe_id = f"{p_ms}-{max(0, p_seq - 1)}" if p_seq > 0 else f"{max(0, p_ms - 1)}-0"
+
+        trimmed = await client.xtrim(self._stream_key, minid=safe_id, approximate=False)
+        return int(trimmed)
 
     async def run_loop(self) -> None:
         """Background worker loop cancelled cleanly on application shutdown."""
