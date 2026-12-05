@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { setAccessToken } from '../api/client';
+import { apiFetch, setAccessToken } from '../api/client';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -390,5 +390,89 @@ describe('Recovery Operations Dashboard (Authenticated + RBAC)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Logout' }));
     expect(await screen.findByText('Agentic Reliability Console')).toBeInTheDocument();
+  });
+
+  it('coalesces concurrent 401 responses into a single /auth/refresh call', async () => {
+    setAccessToken('expired-jwt');
+    let refreshCalls = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      const authHeader = (init?.headers as Record<string, string> | undefined)?.Authorization;
+
+      if (url.includes('/auth/refresh')) {
+        refreshCalls += 1;
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            resolve(
+              jsonResponse({
+                access_token: 'jwt-refreshed',
+                token_type: 'bearer',
+                expires_in_seconds: 900,
+                user: ADMIN_USER,
+              }),
+            );
+          }, 15);
+        });
+      }
+
+      if (authHeader !== 'Bearer jwt-refreshed') {
+        return Promise.resolve(jsonResponse({ detail: 'Token expired' }, 401));
+      }
+
+      if (url.includes('/observability/overview')) {
+        return Promise.resolve(jsonResponse({ total_executions: 5 }));
+      }
+      if (url.includes('/observability/executions')) {
+        return Promise.resolve(jsonResponse({ total: 0, skip: 0, limit: 50, items: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    const [overview, executions] = await Promise.all([
+      apiFetch<{ total_executions: number }>('/observability/overview'),
+      apiFetch<{ total: number }>('/observability/executions'),
+    ]);
+
+    expect(overview.total_executions).toBe(5);
+    expect(executions.total).toBe(0);
+    expect(refreshCalls).toBe(1);
+  });
+
+  it('redirects to login with session-expired notice when refresh fails on 401', async () => {
+    let initialRefreshDone = false;
+    let refreshCalls = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/auth/refresh')) {
+        refreshCalls += 1;
+        if (!initialRefreshDone) {
+          initialRefreshDone = true;
+          return Promise.resolve(
+            jsonResponse({
+              access_token: 'jwt-initial',
+              token_type: 'bearer',
+              expires_in_seconds: 900,
+              user: ADMIN_USER,
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ detail: 'Refresh token revoked' }, 401));
+      }
+      if (url.includes('/users')) {
+        return Promise.resolve(jsonResponse({ detail: 'Session expired' }, 401));
+      }
+      return Promise.resolve(jsonResponse({ total: 0, skip: 0, limit: 50, items: [] }));
+    });
+
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Users' }));
+
+    expect(
+      await screen.findByText('Your session has expired. Please sign in again.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Agentic Reliability Console')).toBeInTheDocument();
+    expect(refreshCalls).toBe(2);
   });
 });

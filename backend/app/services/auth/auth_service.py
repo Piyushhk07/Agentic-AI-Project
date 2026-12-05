@@ -1,13 +1,16 @@
-"""Authentication, refresh-token rotation, and login rate-limiting service."""
+"""Authentication, Redis-backed rate limiting, refresh-token rotation, and health metrics."""
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import time
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import redis.asyncio as aioredis
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,24 +26,105 @@ from app.core.security import (
 from app.db.models.audit import AuditLog
 from app.db.models.refresh_session import RefreshSession
 from app.db.models.user import User
-from app.schemas.auth_schemas import TokenResponse, UserResponse
+from app.schemas.auth_schemas import AuthHealthResponse, TokenResponse, UserResponse
 
-_LOGIN_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
+logger = logging.getLogger(__name__)
+
+# Fallback bounded limiter used ONLY when Redis is unavailable and fail_closed=False (dev/test)
+_FALLBACK_LOGIN_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
+
+_RATE_LIMIT_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+local pttl = redis.call('PTTL', KEYS[1])
+return {current, pttl}
+"""
 
 
-def _check_login_rate_limit(key: str) -> None:
-    """Reject excessive login attempts within the configured window."""
+def _hash_key_part(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _fallback_check_limit(key: str, limit: int, window_sec: int) -> int | None:
+    """Strict bounded fallback limiter when Redis is unreachable; returns retry_after or None."""
     now = time.monotonic()
-    window = settings.login_rate_limit_window_seconds
-    limit = settings.login_rate_limit_attempts
-    recent = [ts for ts in _LOGIN_ATTEMPTS[key] if now - ts < window]
-    _LOGIN_ATTEMPTS[key] = recent
-    if len(recent) >= limit:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many login attempts; please try again later",
-        )
-    _LOGIN_ATTEMPTS[key].append(now)
+    bounded_limit = max(1, min(limit, 3))
+    recent = [ts for ts in _FALLBACK_LOGIN_ATTEMPTS[key] if now - ts < window_sec]
+    _FALLBACK_LOGIN_ATTEMPTS[key] = recent
+    if len(recent) >= bounded_limit:
+        oldest = min(recent)
+        return max(1, int(window_sec - (now - oldest)))
+    _FALLBACK_LOGIN_ATTEMPTS[key].append(now)
+    return None
+
+
+async def _check_login_rate_limit(
+    *,
+    normalized_email: str,
+    client_ip: str,
+    redis_client: aioredis.Redis | None = None,
+) -> None:
+    """Enforce atomic Redis-backed per-account and per-IP login rate limits."""
+    window_sec = settings.login_rate_limit_window_seconds
+    window_ms = window_sec * 1000
+    acct_limit = settings.login_rate_limit_attempts
+    ip_limit = max(acct_limit * 3, 20)
+
+    acct_key = f"auth:rl:acct:{_hash_key_part(normalized_email)}"
+    ip_key = f"auth:rl:ip:{_hash_key_part(client_ip)}"
+
+    owns_client = redis_client is None
+    client = redis_client
+    try:
+        if client is None:
+            client = aioredis.from_url(
+                settings.redis_url,
+                decode_responses=True,
+                encoding="utf-8",
+                socket_connect_timeout=1.0,
+                socket_timeout=1.0,
+            )
+
+        acct_res = await client.eval(_RATE_LIMIT_LUA, 1, acct_key, window_ms)
+        acct_count, acct_pttl = int(acct_res[0]), int(acct_res[1])
+        if acct_count > acct_limit:
+            retry_after = max(1, (acct_pttl + 999) // 1000)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many login attempts; please try again later",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        ip_res = await client.eval(_RATE_LIMIT_LUA, 1, ip_key, window_ms)
+        ip_count, ip_pttl = int(ip_res[0]), int(ip_res[1])
+        if ip_count > ip_limit:
+            retry_after = max(1, (ip_pttl + 999) // 1000)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many login attempts from this IP; please try again later",
+                headers={"Retry-After": str(retry_after)},
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Redis login rate limiter unavailable: %s", exc)
+        if settings.auth_rate_limit_fail_closed:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication rate limiter unavailable",
+            ) from None
+        retry = _fallback_check_limit(acct_key, acct_limit, window_sec)
+        if retry is not None:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many login attempts; please try again later",
+                headers={"Retry-After": str(retry)},
+            ) from None
+    finally:
+        if owns_client and client is not None:
+            await client.aclose()
 
 
 def _to_user_response(user: User) -> UserResponse:
@@ -58,7 +142,7 @@ def _to_user_response(user: User) -> UserResponse:
 
 
 class AuthService:
-    """Handles login, JWT issuance, refresh-token rotation, reuse detection, and logout."""
+    """Handles login, JWT issuance, refresh-token rotation, reuse detection, and health."""
 
     @staticmethod
     async def _audit(
@@ -87,10 +171,30 @@ class AuthService:
         password: str,
         client_ip: str,
         db: AsyncSession,
+        redis_client: aioredis.Redis | None = None,
     ) -> tuple[TokenResponse, str]:
         """Authenticate user and return ``(TokenResponse, raw_refresh_token)``."""
         normalized_email = email.strip().lower()
-        _check_login_rate_limit(f"{client_ip}:{normalized_email}")
+        try:
+            await _check_login_rate_limit(
+                normalized_email=normalized_email,
+                client_ip=client_ip,
+                redis_client=redis_client,
+            )
+        except HTTPException as rl_exc:
+            if rl_exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                await cls._audit(
+                    db,
+                    entity_id=uuid.UUID(int=0),
+                    action="login_failure",
+                    actor=_hash_key_part(normalized_email)[:16],
+                    details={
+                        "reason": "rate_limited",
+                        "client_ip_hash": _hash_key_part(client_ip)[:16],
+                    },
+                )
+                await db.commit()
+            raise
 
         user = (
             await db.execute(select(User).where(func.lower(User.email) == normalized_email))
@@ -190,7 +294,6 @@ class AuthService:
 
         now = datetime.now(UTC)
         if session.is_revoked:
-            # Refresh token reuse detected -> revoke entire token family
             await db.execute(
                 update(RefreshSession)
                 .where(RefreshSession.family_id == session.family_id)
@@ -290,3 +393,98 @@ class AuthService:
                 details={"session_id": str(session.session_id)},
             )
             await db.commit()
+
+    @classmethod
+    async def get_auth_health(cls, db: AsyncSession | None) -> AuthHealthResponse:
+        """Return non-sensitive authentication & Redis rate-limiter health metrics."""
+        redis_ok = False
+        client: aioredis.Redis | None = None
+        try:
+            client = aioredis.from_url(
+                settings.redis_url,
+                decode_responses=True,
+                socket_connect_timeout=1.0,
+                socket_timeout=1.0,
+            )
+            redis_ok = bool(await client.ping())
+        except Exception:
+            redis_ok = False
+        finally:
+            if client is not None:
+                await client.aclose()
+
+        if db is None:
+            return AuthHealthResponse(redis_rate_limiter_healthy=redis_ok)
+
+        login_ok = int(
+            (
+                await db.execute(
+                    select(func.count())
+                    .select_from(AuditLog)
+                    .where(AuditLog.action == "login_success")
+                )
+            ).scalar_one()
+            or 0
+        )
+        login_fail = int(
+            (
+                await db.execute(
+                    select(func.count())
+                    .select_from(AuditLog)
+                    .where(AuditLog.action == "login_failure")
+                )
+            ).scalar_one()
+            or 0
+        )
+        rl_reject = int(
+            (
+                await db.execute(
+                    select(func.count())
+                    .select_from(AuditLog)
+                    .where(
+                        AuditLog.action == "login_failure",
+                        AuditLog.details["reason"].astext == "rate_limited",
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+        ref_ok = int(
+            (
+                await db.execute(
+                    select(func.count())
+                    .select_from(AuditLog)
+                    .where(AuditLog.action == "refresh_rotated")
+                )
+            ).scalar_one()
+            or 0
+        )
+        ref_reuse = int(
+            (
+                await db.execute(
+                    select(func.count())
+                    .select_from(AuditLog)
+                    .where(AuditLog.action == "refresh_reuse_detected")
+                )
+            ).scalar_one()
+            or 0
+        )
+        revoked_cnt = int(
+            (
+                await db.execute(
+                    select(func.count(RefreshSession.session_id)).where(
+                        RefreshSession.is_revoked.is_(True)
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+        return AuthHealthResponse(
+            login_success_count=login_ok,
+            login_failure_count=login_fail,
+            rate_limit_rejection_count=rl_reject,
+            refresh_success_count=ref_ok,
+            refresh_reuse_detection_count=ref_reuse,
+            revoked_sessions_count=revoked_cnt,
+            redis_rate_limiter_healthy=redis_ok,
+        )

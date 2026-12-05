@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     )
     auth_cookie_secure: bool = Field(default=False, description="Set Secure flag on auth cookie")
     auth_cookie_samesite: str = Field(default="lax", description="SameSite policy for auth cookie")
+    auth_cookie_domain: str | None = Field(default=None, description="Optional cookie domain")
+    auth_cookie_path: str = Field(default="/api/v1/auth", description="Cookie path scope")
+    auth_rate_limit_fail_closed: bool = Field(
+        default=False,
+        description="Reject logins with 503 when Redis rate limiter is unavailable (true in prod)",
+    )
     login_rate_limit_attempts: int = Field(default=10, description="Max login attempts per window")
     login_rate_limit_window_seconds: int = Field(default=60, description="Login rate-limit window")
     bootstrap_admin_email: str = Field(
@@ -71,6 +77,22 @@ class Settings(BaseSettings):
         default=SecretStr("ChangeMeAdmin123!"),
         description="Bootstrap administrator password for initial setup script",
     )
+
+    def validate_security_configuration(self) -> None:
+        """Fail fast if insecure cookie, CORS, or secret settings are used in production."""
+        if "*" in self.allowed_origins:
+            raise ValueError("Wildcard '*' in allowed_origins is forbidden with credentialed CORS")
+        if self.auth_cookie_samesite.lower() == "none" and not self.auth_cookie_secure:
+            raise ValueError("SameSite=None cookies require auth_cookie_secure=True")
+
+        if self.environment.strip().lower() == "production":
+            if not self.auth_cookie_secure:
+                raise ValueError("Production mode requires auth_cookie_secure=True (HTTPS)")
+            secret_val = self.secret_key.get_secret_value()
+            if len(secret_val) < 32 or "insecure-dev-secret-key" in secret_val:
+                raise ValueError("Production mode requires a strong >=32-char SECRET_KEY")
+            if not self.auth_rate_limit_fail_closed:
+                raise ValueError("Production mode requires auth_rate_limit_fail_closed=True")
 
     # Database (PostgreSQL 16 with pgvector)
     database_url: str = Field(

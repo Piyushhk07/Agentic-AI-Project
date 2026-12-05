@@ -21,6 +21,7 @@ from app.services.rca.rca_stream_worker import RcaStreamWorker
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application startup and shutdown lifespan context."""
+    settings.validate_security_configuration()
     ShadowPredictionService.load_model()
     worker: ShadowStreamWorker | None = None
     worker_task: asyncio.Task[None] | None = None

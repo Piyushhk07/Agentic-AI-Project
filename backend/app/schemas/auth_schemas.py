@@ -80,3 +80,15 @@ class UserStatusUpdateRequest(BaseModel):
 
     account_status: str = Field(..., pattern="^(active|disabled|locked)$")
     reason: str | None = Field(default=None, max_length=500)
+
+
+class AuthHealthResponse(BaseModel):
+    """Non-sensitive authentication & rate-limiter health metrics."""
+
+    login_success_count: int = 0
+    login_failure_count: int = 0
+    rate_limit_rejection_count: int = 0
+    refresh_success_count: int = 0
+    refresh_reuse_detection_count: int = 0
+    revoked_sessions_count: int = 0
+    redis_rate_limiter_healthy: bool = True

@@ -101,34 +101,29 @@ async def test_auth_login_refresh_rotation_reuse_detection_and_logout(
         ).status_code == 401
 
         # 5. Refresh rotates token
-        r_ref = await client.post(
-            "/api/v1/auth/refresh", cookies={settings.auth_cookie_name: cookie_1}
-        )
+        client.cookies.set(settings.auth_cookie_name, cookie_1)
+        r_ref = await client.post("/api/v1/auth/refresh")
         assert r_ref.status_code == 200
         cookie_2 = r_ref.cookies.get(settings.auth_cookie_name)
         assert cookie_2 is not None and cookie_2 != cookie_1
 
         # 6. Reuse of old refresh token revokes entire family -> cookie_2 also invalidated!
-        r_reuse = await client.post(
-            "/api/v1/auth/refresh", cookies={settings.auth_cookie_name: cookie_1}
-        )
+        client.cookies.set(settings.auth_cookie_name, cookie_1)
+        r_reuse = await client.post("/api/v1/auth/refresh")
         assert r_reuse.status_code == 401
-        r_family_revoked = await client.post(
-            "/api/v1/auth/refresh", cookies={settings.auth_cookie_name: cookie_2}
-        )
+        client.cookies.set(settings.auth_cookie_name, cookie_2)
+        r_family_revoked = await client.post("/api/v1/auth/refresh")
         assert r_family_revoked.status_code == 401
 
         # 7. Login again & logout invalidates refresh session
         r_ok2 = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
         cookie_3 = r_ok2.cookies.get(settings.auth_cookie_name)
         assert cookie_3 is not None
-        r_out = await client.post(
-            "/api/v1/auth/logout", cookies={settings.auth_cookie_name: cookie_3}
-        )
+        client.cookies.set(settings.auth_cookie_name, cookie_3)
+        r_out = await client.post("/api/v1/auth/logout")
         assert r_out.status_code == 204
-        assert (
-            await client.post("/api/v1/auth/refresh", cookies={settings.auth_cookie_name: cookie_3})
-        ).status_code == 401
+        client.cookies.set(settings.auth_cookie_name, cookie_3)
+        assert (await client.post("/api/v1/auth/refresh")).status_code == 401
 
 
 @pytest.mark.asyncio

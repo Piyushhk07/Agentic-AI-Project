@@ -78,7 +78,26 @@ test.describe('Recovery Operations Dashboard — Authenticated E2E', () => {
 
     await expect(page.getByRole('heading', { name: 'Recovery Center' })).toBeVisible();
     await page.locator('tbody tr').first().click();
-    await expect(page.getByText(/Recovery Center/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recovery Center' })).toBeVisible();
+  });
+
+  test('persists authenticated session across reload and clears session on logout', async ({
+    page,
+  }) => {
+    await loginAsAdmin(page);
+
+    // Reload should silently refresh via HttpOnly cookie and keep the user signed in
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Operations Overview' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.getByRole('button', { name: 'Logout' }).click();
+    await expect(page.getByText('Agentic Reliability Console')).toBeVisible();
+
+    // Reload after logout should stay on LoginPage
+    await page.reload();
+    await expect(page.getByText('Agentic Reliability Console')).toBeVisible();
   });
 
   for (const vp of VIEWPORTS) {

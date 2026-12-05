@@ -42,6 +42,8 @@ function qs(params: Record<string, string | number | boolean | undefined>): stri
   return `?${search.toString()}`;
 }
 
+let refreshSessionInFlight: Promise<TokenResponse> | null = null;
+
 export const dashboardApi = {
   login: async (email: string, password: string): Promise<TokenResponse> => {
     const res = await apiFetch<TokenResponse>('/auth/login', {
@@ -54,12 +56,22 @@ export const dashboardApi = {
   },
 
   refreshSession: async (): Promise<TokenResponse> => {
-    const res = await apiFetch<TokenResponse>('/auth/refresh', {
-      method: 'POST',
-      skipAuthRefresh: true,
-    });
-    setAccessToken(res.access_token);
-    return res;
+    if (refreshSessionInFlight) {
+      return refreshSessionInFlight;
+    }
+    refreshSessionInFlight = (async () => {
+      try {
+        const res = await apiFetch<TokenResponse>('/auth/refresh', {
+          method: 'POST',
+          skipAuthRefresh: true,
+        });
+        setAccessToken(res.access_token);
+        return res;
+      } finally {
+        refreshSessionInFlight = null;
+      }
+    })();
+    return refreshSessionInFlight;
   },
 
   logout: async (): Promise<void> => {
