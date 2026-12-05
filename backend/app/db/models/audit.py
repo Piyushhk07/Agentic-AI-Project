@@ -27,12 +27,14 @@ class AuditLog(Base):
             "'dry_run', 'queue', 'execute', 'verify', 'rollback', 'kill_switch', 'retry', "
             "'timeout', 'reconcile', 'login_success', 'login_failure', 'logout', "
             "'refresh_rotated', 'refresh_reuse_detected', 'user_created', 'role_changed', "
-            "'account_status_changed', 'authorization_denied')",
+            "'account_status_changed', 'authorization_denied', "
+            "'agent_registered', 'agent_credential_created', 'agent_credential_rotated', "
+            "'agent_credential_revoked', 'agent_credential_rejected')",
             name="audit_log_action_check",
         ),
         CheckConstraint(
-            "entity_type IN ('agent', 'execution', 'recovery_action', 'recovery_proposal', "
-            "'model_version', 'rca_report', 'auth_user', 'authorization')",
+            "entity_type IN ('agent', 'agent_credential', 'execution', 'recovery_action', "
+            "'recovery_proposal', 'model_version', 'rca_report', 'auth_user', 'authorization')",
             name="audit_log_entity_check",
         ),
         Index("idx_audit_log_entity", "entity_type", "entity_id", "created_at"),

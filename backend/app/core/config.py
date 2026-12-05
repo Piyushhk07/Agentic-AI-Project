@@ -69,6 +69,22 @@ class Settings(BaseSettings):
     )
     login_rate_limit_attempts: int = Field(default=10, description="Max login attempts per window")
     login_rate_limit_window_seconds: int = Field(default=60, description="Login rate-limit window")
+    agent_ingest_rate_limit_per_minute: int = Field(
+        default=300,
+        ge=1,
+        description="Maximum agent event ingestion requests per minute per agent",
+    )
+    agent_ingest_max_batch_size: int = Field(
+        default=100,
+        ge=1,
+        le=500,
+        description="Maximum events accepted in a single POST /api/v1/agent-events batch",
+    )
+    agent_ingest_max_payload_bytes: int = Field(
+        default=524_288,
+        ge=1024,
+        description="Maximum raw HTTP body bytes accepted for agent event ingestion",
+    )
     bootstrap_admin_email: str = Field(
         default="admin@agentic.local",
         description="Bootstrap administrator email for initial setup script",

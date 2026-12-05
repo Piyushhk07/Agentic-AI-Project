@@ -74,3 +74,109 @@ class AgentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+
+class AgentCredentialCreateRequest(BaseModel):
+    """Request schema for issuing a new agent ingestion credential."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, frozen=False)
+
+    label: str = Field(
+        default="default",
+        min_length=1,
+        max_length=100,
+        description="Human-readable label identifying this credential",
+    )
+
+
+class AgentCredentialSummaryResponse(BaseModel):
+    """Non-sensitive summary of an issued agent credential."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    credential_id: uuid.UUID
+    agent_id: uuid.UUID
+    key_prefix: str
+    label: str
+    scopes: list[str]
+    is_active: bool
+    created_at: datetime
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class AgentCredentialIssuedResponse(BaseModel):
+    """Response returned once upon credential creation or rotation (includes raw key)."""
+
+    credential: AgentCredentialSummaryResponse
+    api_key: str = Field(
+        ...,
+        description="Plaintext agent API key returned once; store securely",
+    )
+
+
+AgentEventTypeLiteral = Literal[
+    "execution.started",
+    "execution.completed",
+    "execution.failed",
+    "step.started",
+    "step.completed",
+    "step.failed",
+    "tool.started",
+    "tool.completed",
+    "tool.failed",
+    "llm.requested",
+    "llm.completed",
+    "llm.failed",
+    "retry.started",
+    "retry.completed",
+]
+
+
+class AgentEventIngestItem(BaseModel):
+    """Canonical framework-neutral agent event accepted by POST /api/v1/agent-events."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, frozen=False)
+
+    event_id: uuid.UUID = Field(..., description="Stable client-generated UUID for idempotency")
+    event_type: AgentEventTypeLiteral = Field(..., description="Canonical event type")
+    schema_version: Literal["1.0.0"] = Field(
+        default="1.0.0",
+        description="Event contract version",
+    )
+    execution_id: uuid.UUID = Field(..., description="Execution correlation UUID")
+    agent_id: uuid.UUID | None = Field(
+        default=None,
+        description="Optional agent UUID (must match authenticated credential if provided)",
+    )
+    trace_id: str = Field(..., min_length=1, max_length=128, description="Trace correlation ID")
+    span_id: str = Field(..., min_length=1, max_length=128, description="Span identifier")
+    parent_span_id: str | None = Field(default=None, max_length=128)
+    timestamp: datetime = Field(..., description="UTC ISO-8601 timestamp")
+    sequence_number: int = Field(..., ge=0, description="Monotonic sequence number per execution")
+    step_id: uuid.UUID | None = Field(default=None, description="Step UUID if scoped to a step")
+    tool_name: str | None = Field(default=None, max_length=255, description="Tool name if applicable")
+    duration_ms: int | None = Field(default=None, ge=0, description="Duration in milliseconds")
+    status: str | None = Field(default=None, max_length=64, description="Lifecycle status")
+    error_type: str | None = Field(default=None, max_length=128)
+    error_message: str | None = Field(default=None, max_length=2000)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentEventBatchIngestRequest(BaseModel):
+    """Batch request envelope for POST /api/v1/agent-events."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, frozen=False)
+
+    schema_version: Literal["1.0.0"] = Field(default="1.0.0")
+    events: list[AgentEventIngestItem] = Field(..., min_length=1, max_length=100)
+
+
+class AgentEventBatchIngestResponse(BaseModel):
+    """Ingestion acknowledgement summary."""
+
+    accepted: int
+    duplicates: int
+    shadow_checkpoints_enqueued: int
+    execution_ids: list[uuid.UUID]
+
+

@@ -6,6 +6,7 @@ Exports all 10 core entities defined in DATABASE_SCHEMA.md.
 from __future__ import annotations
 
 from app.db.models.agent import Agent
+from app.db.models.agent_credential import AgentCredential, AgentEventReceipt
 from app.db.models.audit import AuditLog
 from app.db.models.execution import Execution, ExecutionStep, ToolCall
 from app.db.models.model import ModelVersion
@@ -24,6 +25,8 @@ from app.db.models.user import User
 
 __all__ = [
     "Agent",
+    "AgentCredential",
+    "AgentEventReceipt",
     "AuditLog",
     "Execution",
     "ExecutionStep",
